@@ -1,0 +1,3 @@
+[submodule "vendor/xSROMap"]
+	path = vendor/xSROMap
+	url = https://github.com/JellyBitz/xSROMap.git
