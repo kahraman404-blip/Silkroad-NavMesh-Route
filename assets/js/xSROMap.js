@@ -874,9 +874,9 @@ var xSROMap = function(){
 			var drawn = 0;
 			for(var i=0;i<this._navMeshNodes.length;i++){
 				var node=this._navMeshNodes[i], region=Number(node.Region || 0);
-				// Duvar/bina mesh üçgenlerini görsel NavMesh kaplamasına dahil etme.
-				// Bu katmanda yalnızca terrain yürünebilir quad hücrelerini göster.
-				if(node.Kind !== 'terrain') continue;
+                // Exporter, object/dungeon node'larına yalnızca yürünebilir üçgenleri yazar.
+                // Bunları da göster: köprü, rampa ve platform gibi düzensiz yüzeyler
+                // kendi gerçek üçgen geometrileriyle görünür.
 				if(!Array.isArray(node.Vertices) || node.Vertices.length < 3) continue;
 				if(region > 32767 && region !== currentRegion) continue;
 				if(region <= 32767 && currentRegion > 32767) continue;
