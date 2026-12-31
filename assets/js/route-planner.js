@@ -29,7 +29,7 @@
  }
  function nearestNode(c){
   var best=null,bestD=Infinity;
-  graph.nodes.forEach(n=>{if(n.region!==Number(c.region))return;var dx=n.x-c.x/10,dy=n.y-c.y/10,d=dx*dx+dy*dy;if(d<bestD){bestD=d;best=n;}});
+  graph.nodes.forEach(n=>{if(n.region!==Number(c.region))return;var nx=n.x,ny=n.y;if(n.region<=32767){nx-=((n.region&255)-135)*192;ny-=(((n.region>>8)&255)-92)*192;}var dx=nx-c.x/10,dy=ny-c.y/10,d=dx*dx+dy*dy;if(d<bestD){bestD=d;best=n;}});
   return best && bestD<=2500?best:null;
  }
  function edgeCost(e,from,to){if(e.Type==='teleport')return 1000;return Math.hypot(to.x-from.x,to.y-from.y);}
@@ -51,7 +51,7 @@
   xSROMap.ClearRoute();var segments=[],current=[];
   path.nodes.forEach((n,i)=>{
    if(current.length && current[current.length-1].region!==n.region){if(current.length>1)segments.push(current);current=[];}
-   current.push({x:n.x*10,y:n.y*10,z:n.z*10,region:n.region});
+   var px=n.x,py=n.y;if(n.region<=32767){px-=((n.region&255)-135)*192;py-=(((n.region>>8)&255)-92)*192;}current.push({x:px*10,y:py*10,z:n.z*10,region:n.region});
    if(i<path.edges.length && path.edges[i].Type==='teleport'){if(current.length>1)segments.push(current);current=[];}
   });
   if(current.length>1)segments.push(current);
