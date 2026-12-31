@@ -826,11 +826,26 @@ var xSROMap = function(){
 		},
 		DrawRouteSegments(segments){
 			this.ClearRoute();
+			if(!Array.isArray(segments)) return;
 			for(var s=0;s<segments.length;s++){
-				var segment=segments[s]; if(!segment || segment.length<2) continue;
-				var first=fixCoords(segment[0].x,segment[0].y,segment[0].z,segment[0].region);
+				var segment=segments[s];
+				var points=Array.isArray(segment)?segment:(segment&&Array.isArray(segment.points)?segment.points:[]);
+				if(points.length<2) continue;
+				var firstPoint=points[0];
+				if(!firstPoint) continue;
+				var first=Array.isArray(firstPoint)
+					? fixCoords(firstPoint[0],firstPoint[1],firstPoint[2],firstPoint[3])
+					: fixCoords(firstPoint.x,firstPoint.y,firstPoint.z,firstPoint.region);
 				var latlngs=[];
-				for(var p=0;p<segment.length;p++) latlngs.push(CoordSROToMap(fixCoords(segment[p].x,segment[p].y,segment[p].z,segment[p].region)));
+				for(var p=0;p<points.length;p++){
+					var point=points[p];
+					if(!point) continue;
+					var coord=Array.isArray(point)
+						? fixCoords(point[0],point[1],point[2],point[3])
+						: fixCoords(point.x,point.y,point.z,point.region);
+					latlngs.push(CoordSROToMap(coord));
+				}
+				if(latlngs.length<2) continue;
 				var line=L.polyline(latlngs,{color:'#ff4d4f',weight:5,opacity:0.92,pmIgnore:true,interactive:true});
 				line.xMap={layer:getLayer(first),type:'Polyline',id:'route_'+s,route:true};
 				mappingShapes[line.xMap.id]=line;
