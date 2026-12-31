@@ -1,8 +1,11 @@
-/* Route picker and diagnostics for the xSROMap sidebar. */
+/* Route picker, diagnostics and persistent local NavMesh cache. */
 (function () {
     "use strict";
 
     const graph = new SilkroadNavMesh();
+    const DB_NAME = "silkroad-navmesh-route";
+    const DB_VERSION = 1;
+    const STORE = "region-files";
     let start = null;
     let end = null;
     let picking = false;
@@ -12,6 +15,102 @@
         const element = $("route-status");
         if (element) element.textContent = message;
     };
+
+    function openCache() {
+        return new Promise((resolve, reject) => {
+            if (!("indexedDB" in window)) {
+                reject(new Error("Tarayıcı yerel veri saklamayı desteklemiyor."));
+                return;
+            }
+            const request = indexedDB.open(DB_NAME, DB_VERSION);
+            request.onupgradeneeded = () => {
+                const db = request.result;
+                if (!db.objectStoreNames.contains(STORE))
+                    db.createObjectStore(STORE, { keyPath: "name" });
+            };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error || new Error("Yerel veri deposu açılamadı."));
+        });
+    }
+
+    function saveCache(fileList) {
+        return new Promise(async (resolve, reject) => {
+            let db;
+            try {
+                const files = Array.from(fileList || []);
+                const indexFile = files.find(file => file.name.toLowerCase() === "index.json");
+                if (!indexFile) throw new Error("Index.json bulunamadı.");
+
+                const index = JSON.parse(await indexFile.text());
+                const byName = new Map(files.map(file => [file.name.toLowerCase(), file]));
+                const required = [indexFile];
+                for (const id of index.Regions || []) {
+                    const file = byName.get(Number(id) + ".json");
+                    if (!file) throw new Error("Eksik bölge dosyası: " + id + ".json");
+                    required.push(file);
+                }
+
+                db = await openCache();
+                const tx = db.transaction(STORE, "readwrite");
+                const store = tx.objectStore(STORE);
+                store.clear();
+                for (const file of required)
+                    store.put({ name: file.name, blob: file.slice(0, file.size, "application/json") });
+                tx.oncomplete = () => { db.close(); resolve(required.length); };
+                tx.onerror = () => { db.close(); reject(tx.error || new Error("Veri önbelleğe yazılamadı.")); };
+                tx.onabort = () => { db.close(); reject(tx.error || new Error("Veri önbelleğe yazılamadı.")); };
+            } catch (error) {
+                if (db) db.close();
+                reject(error);
+            }
+        });
+    }
+
+    async function readCache() {
+        const db = await openCache();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE, "readonly");
+            const request = tx.objectStore(STORE).getAll();
+            request.onsuccess = () => {
+                const files = request.result.map(item =>
+                    new File([item.blob], item.name, { type: "application/json" }));
+                db.close();
+                resolve(files);
+            };
+            request.onerror = () => {
+                db.close();
+                reject(request.error || new Error("Önbellek okunamadı."));
+            };
+        });
+    }
+
+    async function clearCache() {
+        const db = await openCache();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE, "readwrite");
+            tx.objectStore(STORE).clear();
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onerror = () => { db.close(); reject(tx.error); };
+            tx.onabort = () => { db.close(); reject(tx.error); };
+        });
+    }
+
+    function showGraph(result, source) {
+        xSROMap.SetNavMeshGeometry(Array.from(graph.nodes.values()), $("navmesh-toggle").checked);
+        status(
+            result.regions.toLocaleString("tr-TR") + " bölge · " +
+            result.nodes.toLocaleString("tr-TR") + " düğüm · " +
+            result.edges.toLocaleString("tr-TR") + " bağlantı yüklendi. " + source
+        );
+    }
+
+    async function loadGraph(files, source) {
+        const result = await graph.loadFiles(files, (current, total, region) => {
+            status("Bölge yükleniyor: " + current + "/" + total + " · " + region);
+        });
+        showGraph(result, source);
+        return result;
+    }
 
     function formatCoord(c) {
         return c
@@ -38,20 +137,13 @@
                 if (item.edge && item.edge.type === "teleport")
                     current = null;
 
-                // All open-world regions share one map layer. Keep the route
-                // continuous across region borders; dungeon floors remain separate.
                 const layerKey = coord[3] > 32767 ? coord[3] : 0;
                 if (!current || current.region !== layerKey) {
                     current = { region: layerKey, points: [] };
                     segments.push(current);
                 }
 
-                current.points.push({
-                    x: coord[0],
-                    y: coord[1],
-                    z: coord[2],
-                    region: coord[3]
-                });
+                current.points.push({ x: coord[0], y: coord[1], z: coord[2], region: coord[3] });
 
                 if (i > 0 && item.edge && item.edge.type === "walk") {
                     const previous = route.points[i - 1].coord;
@@ -65,18 +157,14 @@
 
             const first = route.points[0].coord;
             const last = route.points[route.points.length - 1].coord;
-
             xSROMap.RemoveLocation("route-start");
             xSROMap.RemoveLocation("route-end");
-            xSROMap.AddLocation("route-start", "<b>Başlangıç (NavMesh)</b>",
-                first[0], first[1], first[2], first[3]);
-            xSROMap.AddLocation("route-end", "<b>Hedef (NavMesh)</b>",
-                last[0], last[1], last[2], last[3]);
-
+            xSROMap.AddLocation("route-start", "<b>Başlangıç (NavMesh)</b>", first[0], first[1], first[2], first[3]);
+            xSROMap.AddLocation("route-end", "<b>Hedef (NavMesh)</b>", last[0], last[1], last[2], last[3]);
             xSROMap.DrawRouteSegments(segments);
 
             const teleports = route.points.filter(p => p.edge && p.edge.type === "teleport");
-            const teleportNames = teleports.map(p => p.edge.npc).filter(Boolean);
+            const names = teleports.map(p => p.edge.npc).filter(Boolean);
             const detail = [
                 "Rota bulundu.",
                 route.points.length.toLocaleString("tr-TR") + " düğüm",
@@ -85,7 +173,7 @@
                 "başlangıç eşleşmesi " + route.snapStart.toFixed(1),
                 "hedef eşleşmesi " + route.snapEnd.toFixed(1)
             ];
-            if (teleportNames.length) detail.push("NPC: " + teleportNames.join(" → "));
+            if (names.length) detail.push("NPC: " + names.join(" → "));
             status(detail.join(" · "));
         } catch (error) {
             status("Rota bulunamadı: " + error.message);
@@ -95,7 +183,6 @@
 
     function picked(coord) {
         if (!picking) return;
-
         if (!start || end) {
             start = coord;
             end = null;
@@ -117,16 +204,14 @@
     function init() {
         $("navmesh-folder").addEventListener("change", async event => {
             try {
-                status("NavMesh bölge dosyaları yükleniyor...");
-                const result = await graph.loadFiles(event.target.files, (current, total, region) => {
-                    status("Bölge yükleniyor: " + current + "/" + total + " · " + region);
-                });
-                xSROMap.SetNavMeshGeometry(Array.from(graph.nodes.values()), $("navmesh-toggle").checked);
-                status(
-                    result.regions.toLocaleString("tr-TR") + " bölge yüklendi · " +
-                    result.nodes.toLocaleString("tr-TR") + " düğüm · " +
-                    result.edges.toLocaleString("tr-TR") + " yönlü bağlantı. NavMesh geometrisi hazır."
-                );
+                status("NavMesh dosyaları bir kez yükleniyor...");
+                await loadGraph(event.target.files, "Veri belleğe alınıyor...");
+                try {
+                    const count = await saveCache(event.target.files);
+                    status(statusText() + " Tarayıcıya kaydedildi (" + count.toLocaleString("tr-TR") + " dosya); sonraki açılışta otomatik yüklenecek.");
+                } catch (cacheError) {
+                    status(statusText() + " Ancak tarayıcı önbelleğine kaydedilemedi: " + cacheError.message);
+                }
             } catch (error) {
                 status("Yükleme hatası: " + error.message);
                 console.error(error);
@@ -137,9 +222,18 @@
             xSROMap.SetNavMeshGeometry(Array.from(graph.nodes.values()), event.target.checked);
         });
 
+        $("navmesh-cache-clear").addEventListener("click", async () => {
+            try {
+                await clearCache();
+                status("Tarayıcıdaki kayıtlı NavMesh verisi silindi. İstersen klasörü tekrar seçebilirsin.");
+            } catch (error) {
+                status("Kayıt silinemedi: " + error.message);
+            }
+        });
+
         $("route-pick").addEventListener("click", () => {
             if (!graph.loaded) {
-                status("Önce NavMesh Retici çıktı klasörünü seç.");
+                status("NavMesh verisi henüz yüklenmedi.");
                 return;
             }
             start = null;
@@ -168,6 +262,25 @@
             $("route-end").textContent = "Seçilmedi";
             status("Rota temizlendi.");
         });
+
+        // Restore the saved dataset automatically; no folder selection on later visits.
+        (async () => {
+            try {
+                const files = await readCache();
+                if (!files.some(file => file.name.toLowerCase() === "index.json")) return;
+                status("Tarayıcıda kayıtlı NavMesh verisi bulunuyor, otomatik yükleniyor...");
+                await loadGraph(files, "Kayıtlı veriden otomatik yüklendi.");
+            } catch (error) {
+                status("Kayıtlı veri yüklenemedi: " + error.message + ". NavMesh klasörünü bir kez seç.");
+                console.warn(error);
+            }
+        })();
+    }
+
+    let lastStatus = "";
+    function statusText() {
+        const element = $("route-status");
+        return element ? element.textContent : lastStatus;
     }
 
     if (document.readyState === "loading")
