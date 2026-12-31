@@ -79,7 +79,9 @@
                         X: Number(n.X),
                         Y: Number(n.Y),
                         Height: Number(n.Height || 0),
-                        Kind: n.Kind || "terrain"
+                        Kind: n.Kind || "terrain",
+                        Shape: n.Shape || "point",
+                        Vertices: Array.isArray(n.Vertices) ? n.Vertices : []
                     };
                     if (!Number.isFinite(node.X) || !Number.isFinite(node.Y) ||
                         !Number.isFinite(node.Height)) continue;
