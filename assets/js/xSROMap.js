@@ -873,6 +873,47 @@ var xSROMap = function(){
 			var currentRegion = mapLayer && mapLayer.options ? Number(mapLayer.options.region || 0) : 0;
 			var drawn = 0;
 			var blockersDrawn = 0;
+			// Split a terrain quad only when an obstacle segment really joins
+			// two points on its boundary. Open/interior fragments are not guessed.
+			var pointOnSegment = function(p,a,b){
+				var dx=b.X-a.X,dy=b.Y-a.Y, len2=dx*dx+dy*dy;
+				if(len2<1e-8) return Math.hypot(p.X-a.X,p.Y-a.Y)<0.05;
+				var t=((p.X-a.X)*dx+(p.Y-a.Y)*dy)/len2;
+				if(t < -1e-5 || t > 1+1e-5) return false;
+				var qx=a.X+t*dx,qy=a.Y+t*dy;
+				return Math.hypot(p.X-qx,p.Y-qy)<0.15;
+			};
+			var splitRing = function(ring, a, b){
+				var expanded=[];
+				for(var ri=0;ri<ring.length;ri++){
+					var p=ring[ri],q=ring[(ri+1)%ring.length];
+					expanded.push(p);
+					var hits=[];
+					if(pointOnSegment(a,p,q)) hits.push(a);
+					if(pointOnSegment(b,p,q)) hits.push(b);
+					hits.sort(function(u,v){
+						var dx=q.X-p.X,dy=q.Y-p.Y;
+						return ((u.X-p.X)*dx+(u.Y-p.Y)*dy)-((v.X-p.X)*dx+(v.Y-p.Y)*dy);
+					});
+					for(var hi=0;hi<hits.length;hi++)
+						if(Math.hypot(expanded[expanded.length-1].X-hits[hi].X,expanded[expanded.length-1].Y-hits[hi].Y)>0.05)
+							expanded.push({X:hits[hi].X,Y:hits[hi].Y});
+				}
+				var ia=-1,ib=-1;
+				for(var ei=0;ei<expanded.length;ei++){
+					if(Math.hypot(expanded[ei].X-a.X,expanded[ei].Y-a.Y)<0.15) ia=ei;
+					if(Math.hypot(expanded[ei].X-b.X,expanded[ei].Y-b.Y)<0.15) ib=ei;
+				}
+				if(ia<0||ib<0||ia===ib) return null;
+				var walk=function(from,to){
+					var out=[expanded[from]],i=from;
+					while(i!==to && out.length<=expanded.length+1){i=(i+1)%expanded.length;out.push(expanded[i]);}
+					return out;
+				};
+				var one=walk(ia,ib),two=walk(ib,ia);
+				if(one.length<3||two.length<3) return null;
+				return [one,two];
+			};
 			for(var i=0;i<this._navMeshNodes.length;i++){
 				var node=this._navMeshNodes[i], region=Number(node.Region || 0);
                 // Exporter, object/dungeon node'larına yalnızca yürünebilir üçgenleri yazar.
@@ -912,12 +953,35 @@ var xSROMap = function(){
 					}
 				}
 				var objectNode=node.Kind === 'object' || node.Kind === 'dungeon';
-				L.polygon(points,{
-					color: objectNode ? '#38bdf8' : '#39e75f',
-					weight: 1, opacity: 0.75,
-					fillColor: objectNode ? '#38bdf8' : '#39e75f',
-					fillOpacity: 0.10, interactive:false, pmIgnore:true
-				}).addTo(this._navMeshLayer);
+				var polygons=[node.Vertices.map(function(p){return {X:Number(p.X),Y:Number(p.Y)};})];
+				if(!objectNode && Array.isArray(node.Blockers)){
+					for(var bi=0;bi<node.Blockers.length;bi++){
+						var cut=node.Blockers[bi];
+						if(!cut||!cut.Start||!cut.End) continue;
+						var next=[];
+						for(var pi=0;pi<polygons.length;pi++){
+							var pieces=splitRing(polygons[pi],
+								{X:Number(cut.Start.X),Y:Number(cut.Start.Y)},
+								{X:Number(cut.End.X),Y:Number(cut.End.Y)});
+							if(pieces) next.push(pieces[0],pieces[1]);
+							else next.push(polygons[pi]);
+						}
+						polygons=next;
+					}
+				}
+				for(var pg=0;pg<polygons.length;pg++){
+					var polygonPoints=polygons[pg].map(function(p){
+						var lat=region > 32767 ? 127 + p.Y/192 : 91 + p.Y/192;
+						var lng=region > 32767 ? 128 + p.X/192 : 135 + p.X/192;
+						return L.latLng(lat,lng);
+					});
+					L.polygon(polygonPoints,{
+						color: objectNode ? '#38bdf8' : '#39e75f',
+						weight: 1, opacity: 0.75,
+						fillColor: objectNode ? '#38bdf8' : '#39e75f',
+						fillOpacity: 0.10, interactive:false, pmIgnore:true
+					}).addTo(this._navMeshLayer);
+				}
 				if(++drawn >= 12000) break;
 			}
 		},
