@@ -852,51 +852,6 @@ var xSROMap = function(){
 				if(line.xMap.layer===mapLayer) line.addTo(map);
 			}
 		},
-		// Draw OasisBot-compatible NavMesh geometry. Coordinates are NavMesh-local X/Z units (0..1920).
-		ClearNavMeshOverlay(){
-			for(var id in mappingShapes){
-				var shape=mappingShapes[id];
-				if(shape && shape.xMap && shape.xMap.navmesh){
-					if(map.hasLayer(shape)) map.removeLayer(shape);
-					delete mappingShapes[id];
-				}
-			}
-		},
-		DrawNavMeshOverlay(data,options){
-			this.ClearNavMeshOverlay();
-			if(!data || Number(data.Version)!==1) throw new Error('NavMesh geometri dosyası Version: 1 olmalı.');
-			options=options||{};
-			var renderer=L.canvas({padding:0.5});
-			var triangles=Array.isArray(data.Triangles)?data.Triangles:[];
-			var edges=Array.isArray(data.Edges)?data.Edges:[];
-			var drawn=0;
-			function coords(region,points){
-				return points.map(function(p){return CoordSROToMap({x:Number(p[0]),y:Number(p[1]),z:0,region:Number(region)});});
-			}
-			for(var i=0;i<triangles.length;i++){
-				var t=triangles[i];
-				if(!t || !Array.isArray(t.Points) || t.Points.length!==3) continue;
-				var ll=coords(t.Region,t.Points), c=fixCoords(t.Points[0][0],t.Points[0][1],0,t.Region), layer=getLayer(c);
-				var poly=L.polygon(ll,{renderer:renderer,color:'#37d9ff',weight:0.35,opacity:0.35,fillColor:'#37d9ff',fillOpacity:options.showGround===false?0:0.28,interactive:false,pmIgnore:true});
-				poly.xMap={layer:layer,type:'Polygon',id:'navmesh_tri_'+i,navmesh:true};
-				mappingShapes[poly.xMap.id]=poly;
-				if(layer===mapLayer && options.showGround!==false) poly.addTo(map);
-				drawn++;
-			}
-			for(var j=0;j<edges.length;j++){
-				var e=edges[j];
-				if(!e || !Array.isArray(e.Points) || e.Points.length!==2) continue;
-				var flag=String(e.Flag||'').toLowerCase();
-				var isBlocked=flag.indexOf('blocked')>=0||flag.indexOf('blockdst2src')>=0||flag.indexOf('blocksrc2dst')>=0;
-				var color=isBlocked?'#ff3030':(flag.indexOf('railing')>=0?'#258cff':'#36d66b');
-				var line=L.polyline(coords(e.Region,e.Points),{renderer:renderer,color:color,weight:isBlocked?1.5:1,opacity:0.95,interactive:false,pmIgnore:true});
-				var ec=fixCoords(e.Points[0][0],e.Points[0][1],0,e.Region), elayer=getLayer(ec);
-				line.xMap={layer:elayer,type:'Polyline',id:'navmesh_edge_'+j,navmesh:true};
-				mappingShapes[line.xMap.id]=line;
-				if(elayer===mapLayer) line.addTo(map);
-			}
-			return {triangles:drawn,edges:edges.length};
-		},
 		GetCurrentMapCoordinate(latlng){ return CoordMapToSRO(latlng); },
 		ClearDrawingShapes(){
 			// Remove one by one
