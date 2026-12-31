@@ -857,6 +857,10 @@ var xSROMap = function(){
 		SetNavMeshGeometry(nodes, enabled){
 			this._navMeshNodes = Array.isArray(nodes) ? nodes : [];
 			if(!this._navMeshLayer) this._navMeshLayer = L.layerGroup();
+			if(!this._navMeshEventsBound){
+				map.on('moveend zoomend', this.RefreshNavMeshGeometry, this);
+				this._navMeshEventsBound = true;
+			}
 			if(enabled === false){ map.removeLayer(this._navMeshLayer); return; }
 			this.RefreshNavMeshGeometry();
 		},
