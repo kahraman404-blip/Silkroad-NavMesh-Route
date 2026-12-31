@@ -1,32 +1,259 @@
-/* NavMesh Retici v2 graph reader + Dijkstra route search */
-(function(global){"use strict";
-class Heap{constructor(){this.a=[];}push(v){let a=this.a;a.push(v);let i=a.length-1;while(i){let p=(i-1)>>1;if(a[p].cost<=v.cost)break;a[i]=a[p];i=p;}a[i]=v;}pop(){let a=this.a;if(!a.length)return null;let r=a[0],v=a.pop();if(a.length){let i=0;for(;;){let c=i*2+1;if(c>=a.length)break;if(c+1<a.length&&a[c+1].cost<a[c].cost)c++;if(a[c].cost>=v.cost)break;a[i]=a[c];i=c;}a[i]=v;}return r;}get size(){return this.a.length;}}
-const d=(a,b)=>Math.hypot(a.X-b.X,a.Y-b.Y,(a.Height-b.Height)*.35);
-class SilkroadNavMesh{
- constructor(){this.nodes=new Map();this.edges=new Map();this.loaded=false;this.index=null;}
- async loadFiles(list,progress){
-  const files=Array.from(list||[]),ix=files.find(f=>f.name.toLowerCase()==="index.json");
-  if(!ix)throw Error("Seçilen klasörde Index.json bulunamadı.");
-  this.index=JSON.parse(await ix.text());if(!Array.isArray(this.index.Regions))throw Error("Index.json Regions listesi içermiyor; NavMesh Retici v2 gerekli.");
-  const byName=new Map(files.map(f=>[f.name.toLowerCase(),f])),edgeGroups=[];this.nodes.clear();this.edges.clear();
-  for(let i=0;i<this.index.Regions.length;i++){let region=Number(this.index.Regions[i]),file=byName.get(region+".json");if(!file)throw Error("Regions klasöründe "+region+".json bulunamadı.");let data=JSON.parse(await file.text());
-   for(let [id,n] of Object.entries(data.Nodes||{})){this.nodes.set(id,{id,Region:Number(n.Region??region),X:Number(n.X),Y:Number(n.Y),Height:Number(n.Height||0),Kind:n.Kind||"terrain"});this.edges.set(id,[]);}
-   edgeGroups.push(data.Edges||{});if(progress)progress(i+1,this.index.Regions.length,region);
-  }
-  for(let group of edgeGroups)for(let e of Object.values(group))if(this.edges.has(e.From)&&this.nodes.has(e.To))this.edges.get(e.From).push({to:e.To,type:e.Type||"walk",npc:e.Npc||null,dest:e.Dest??null});
-  if(!this.nodes.size)throw Error("Bölge JSON dosyalarında Nodes bulunamadı.");this.loaded=true;
-  return {nodes:this.nodes.size,edges:Array.from(this.edges.values()).reduce((n,a)=>n+a.length,0)};
- }
- world(c){let r=Number(c.region)&65535;if(r>32767)return {X:+c.x/10,Y:+c.y/10,Height:+(c.z||0)/10};let sx=r&255,sy=r>>8&255;return {X:(sx-135)*192+(+c.x)/10,Y:(sy-92)*192+(+c.y)/10,Height:+(c.z||0)/10};}
- nearest(c){let t=this.world(c),r=Number(c.region)&65535,best=null,bd=Infinity;for(let n of this.nodes.values()){if(n.Region!==r)continue;let q=d(t,n);if(q<bd){bd=q;best=n;}}if(!best||bd>250)throw Error("Seçilen noktanın 250 oyun birimi yakınında yürünebilir hücre yok.");return best;}
- game(n){let r=n.Region&65535;if(r>32767)return [n.X*10,n.Y*10,n.Height*10,r];let sx=r&255,sy=r>>8&255;return [(n.X-(sx-135)*192)*10,(n.Y-(sy-92)*192)*10,n.Height*10,r];}
- findPath(a,b,progress){if(!this.loaded)throw Error("Önce NavMesh klasörünü yükleyin.");let s=this.nearest(a),g=this.nearest(b),q=new Heap(),cost=new Map([[s.id,0]]),prev=new Map(),done=new Set(),examined=0;q.push({id:s.id,cost:0});
-  while(q.size){let cur=q.pop();if(done.has(cur.id))continue;done.add(cur.id);if(cur.id===g.id)break;let from=this.nodes.get(cur.id);
-   for(let e of this.edges.get(cur.id)||[]){if(done.has(e.to))continue;let to=this.nodes.get(e.to),step=e.type==="teleport"?120:Math.max(.01,d(from,to)),nc=cur.cost+step;if(nc<(cost.get(e.to)??Infinity)){cost.set(e.to,nc);prev.set(e.to,{from:cur.id,edge:e});q.push({id:e.to,cost:nc});}}
-   if(++examined%100000===0&&progress)progress(examined);
-  }
-  if(!done.has(g.id))throw Error("Başlangıç ve hedef arasında kayıtlı walk/teleport bağlantısı bulunamadı.");let path=[],id=g.id;while(id!==s.id){let p=prev.get(id);if(!p)throw Error("Rota geri izlenemedi.");path.push({node:this.nodes.get(id),edge:p.edge});id=p.from;}path.push({node:s,edge:null});path.reverse();return {points:path.map(x=>({coord:this.game(x.node),edge:x.edge,kind:x.node.Kind})),examined,cost:cost.get(g.id)};
- }
-}
-global.SilkroadNavMesh=SilkroadNavMesh;
+/* Region-aware Silkroad NavMesh graph reader and Dijkstra route search. */
+(function (global) {
+    "use strict";
+
+    class MinHeap {
+        constructor() { this.items = []; }
+        push(item) {
+            const a = this.items;
+            a.push(item);
+            let i = a.length - 1;
+            while (i > 0) {
+                const p = (i - 1) >> 1;
+                if (a[p].cost <= item.cost) break;
+                a[i] = a[p];
+                i = p;
+            }
+            a[i] = item;
+        }
+        pop() {
+            const a = this.items;
+            if (!a.length) return null;
+            const root = a[0], last = a.pop();
+            if (a.length) {
+                let i = 0;
+                while (true) {
+                    let child = i * 2 + 1;
+                    if (child >= a.length) break;
+                    if (child + 1 < a.length && a[child + 1].cost < a[child].cost) child++;
+                    if (a[child].cost >= last.cost) break;
+                    a[i] = a[child];
+                    i = child;
+                }
+                a[i] = last;
+            }
+            return root;
+        }
+        get size() { return this.items.length; }
+    }
+
+    const distance = (a, b) => Math.hypot(
+        a.X - b.X,
+        a.Y - b.Y,
+        (a.Height - b.Height) * 0.35
+    );
+
+    class SilkroadNavMesh {
+        constructor() {
+            this.nodes = new Map();
+            this.edges = new Map();
+            this.loaded = false;
+            this.index = null;
+            this.stats = { nodes: 0, edges: 0, regions: 0 };
+        }
+
+        async loadFiles(fileList, progress) {
+            const files = Array.from(fileList || []);
+            const indexFile = files.find(f => f.name.toLowerCase() === "index.json");
+            if (!indexFile) throw new Error("Seçilen klasörde Index.json bulunamadı.");
+
+            const index = JSON.parse(await indexFile.text());
+            if (!Array.isArray(index.Regions))
+                throw new Error("Index.json Regions listesi içermiyor; NavMesh Retici v2 çıktısı gerekli.");
+
+            const byName = new Map(files.map(f => [f.name.toLowerCase(), f]));
+            const edgeGroups = [];
+            this.nodes.clear();
+            this.edges.clear();
+
+            for (let i = 0; i < index.Regions.length; i++) {
+                const region = Number(index.Regions[i]);
+                const file = byName.get(region + ".json");
+                if (!file) throw new Error("Regions klasöründe " + region + ".json bulunamadı.");
+
+                const data = JSON.parse(await file.text());
+                for (const [id, n] of Object.entries(data.Nodes || {})) {
+                    const node = {
+                        id,
+                        Region: Number(n.Region ?? region),
+                        X: Number(n.X),
+                        Y: Number(n.Y),
+                        Height: Number(n.Height || 0),
+                        Kind: n.Kind || "terrain"
+                    };
+                    if (!Number.isFinite(node.X) || !Number.isFinite(node.Y) ||
+                        !Number.isFinite(node.Height)) continue;
+                    this.nodes.set(id, node);
+                    this.edges.set(id, []);
+                }
+                edgeGroups.push(data.Edges || {});
+                if (progress) progress(i + 1, index.Regions.length, region);
+            }
+
+            let edgeCount = 0;
+            for (const group of edgeGroups) {
+                for (const e of Object.values(group)) {
+                    if (!e || !this.nodes.has(e.From) || !this.nodes.has(e.To)) continue;
+                    const type = String(e.Type || "walk").toLowerCase();
+                    if (type !== "walk" && type !== "teleport") continue;
+                    this.edges.get(e.From).push({
+                        to: e.To,
+                        type,
+                        npc: e.Npc || null,
+                        dest: e.Dest ?? null
+                    });
+                    edgeCount++;
+                }
+            }
+
+            if (!this.nodes.size) throw new Error("Bölge JSON dosyalarında geçerli Nodes bulunamadı.");
+            this.index = index;
+            this.loaded = true;
+            this.stats = { nodes: this.nodes.size, edges: edgeCount, regions: index.Regions.length };
+            return this.stats;
+        }
+
+        world(coord) {
+            const region = Number(coord.region) & 65535;
+            const x = Number(coord.x) / 10;
+            const y = Number(coord.y) / 10;
+            if (region > 32767) return { X: x, Y: y, Height: Number(coord.z || 0) / 10 };
+
+            const sx = region & 255;
+            const sy = (region >> 8) & 255;
+            return {
+                X: (sx - 135) * 192 + x,
+                Y: (sy - 92) * 192 + y,
+                Height: Number(coord.z || 0) / 10
+            };
+        }
+
+        nearest(coord) {
+            const target = this.world(coord);
+            const region = Number(coord.region) & 65535;
+            const isDungeon = region > 32767;
+            let candidateRegions = null;
+
+            if (isDungeon) {
+                candidateRegions = new Set([region]);
+            } else {
+                candidateRegions = new Set();
+                const sx = region & 255;
+                const sy = (region >> 8) & 255;
+                for (let dz = -1; dz <= 1; dz++) {
+                    for (let dx = -1; dx <= 1; dx++) {
+                        const x = sx + dx, y = sy + dz;
+                        if (x >= 0 && x <= 255 && y >= 0 && y <= 127)
+                            candidateRegions.add((y << 8) | x);
+                    }
+                }
+            }
+
+            let best = null, bestDistance = Infinity;
+            for (const node of this.nodes.values()) {
+                if (!candidateRegions.has(node.Region)) continue;
+                if ((node.Region > 32767) !== isDungeon) continue;
+                const d = distance(target, node);
+                if (d < bestDistance) {
+                    bestDistance = d;
+                    best = node;
+                }
+            }
+
+            if (!best || bestDistance > 30) {
+                const message = isDungeon
+                    ? "Dungeon bölgesinde seçilen noktanın 30 birim yakınında yürünebilir hücre yok."
+                    : "Seçilen noktanın 30 birim yakınında yürünebilir NavMesh hücresi yok. Noktayı yolun/yürünebilir alanın üzerine seç.";
+                throw new Error(message + (best ? " En yakın hücre uzaklığı: " + bestDistance.toFixed(1) : ""));
+            }
+            return best;
+        }
+
+        game(node) {
+            const region = node.Region & 65535;
+            if (region > 32767)
+                return [node.X * 10, node.Y * 10, node.Height * 10, region];
+
+            const sx = region & 255;
+            const sy = (region >> 8) & 255;
+            return [
+                (node.X - (sx - 135) * 192) * 10,
+                (node.Y - (sy - 92) * 192) * 10,
+                node.Height * 10,
+                region
+            ];
+        }
+
+        findPath(startCoord, endCoord, progress) {
+            if (!this.loaded) throw new Error("Önce NavMesh klasörünü yükleyin.");
+
+            const start = this.nearest(startCoord);
+            const goal = this.nearest(endCoord);
+            const queue = new MinHeap();
+            const costs = new Map([[start.id, 0]]);
+            const previous = new Map();
+            const visited = new Set();
+            let examined = 0;
+
+            queue.push({ id: start.id, cost: 0 });
+
+            while (queue.size) {
+                const current = queue.pop();
+                if (visited.has(current.id)) continue;
+                visited.add(current.id);
+                if (current.id === goal.id) break;
+
+                const from = this.nodes.get(current.id);
+                for (const edge of this.edges.get(current.id) || []) {
+                    if (visited.has(edge.to)) continue;
+                    const to = this.nodes.get(edge.to);
+                    if (!to) continue;
+
+                    // Only exporter-approved directed walk edges and explicit teleport links exist here.
+                    const stepCost = edge.type === "teleport"
+                        ? 120
+                        : Math.max(0.01, distance(from, to));
+                    const nextCost = current.cost + stepCost;
+
+                    if (nextCost < (costs.get(edge.to) ?? Infinity)) {
+                        costs.set(edge.to, nextCost);
+                        previous.set(edge.to, { from: current.id, edge });
+                        queue.push({ id: edge.to, cost: nextCost });
+                    }
+                }
+
+                if (++examined % 100000 === 0 && progress) progress(examined);
+            }
+
+            if (!visited.has(goal.id))
+                throw new Error("Başlangıç ve hedef arasında geçerli yürüyüş/teleport bağlantısı bulunamadı.");
+
+            const path = [];
+            let id = goal.id;
+            while (id !== start.id) {
+                const step = previous.get(id);
+                if (!step) throw new Error("Rota geri izlenemedi; graph bağlantıları tutarsız.");
+                path.push({ node: this.nodes.get(id), edge: step.edge });
+                id = step.from;
+            }
+            path.push({ node: start, edge: null });
+            path.reverse();
+
+            return {
+                points: path.map(item => ({
+                    coord: this.game(item.node),
+                    edge: item.edge,
+                    kind: item.node.Kind
+                })),
+                examined,
+                cost: costs.get(goal.id),
+                startNode: start.id,
+                goalNode: goal.id,
+                snapStart: distance(this.world(startCoord), start),
+                snapEnd: distance(this.world(endCoord), goal)
+            };
+        }
+    }
+
+    global.SilkroadNavMesh = SilkroadNavMesh;
 })(window);
