@@ -852,6 +852,46 @@ var xSROMap = function(){
 				if(line.xMap.layer===mapLayer) line.addTo(map);
 			}
 		},
+		_navMeshNodes: [],
+		_navMeshLayer: null,
+		SetNavMeshGeometry(nodes, enabled){
+			this._navMeshNodes = Array.isArray(nodes) ? nodes : [];
+			if(!this._navMeshLayer) this._navMeshLayer = L.layerGroup();
+			if(enabled === false){ map.removeLayer(this._navMeshLayer); return; }
+			this.RefreshNavMeshGeometry();
+		},
+		RefreshNavMeshGeometry(){
+			if(!this._navMeshLayer || !map.hasLayer(this._navMeshLayer)) this._navMeshLayer.addTo(map);
+			this._navMeshLayer.clearLayers();
+			var bounds = map.getBounds();
+			var zoom = map.getZoom();
+			if(zoom < 5) return;
+			var currentRegion = mapLayer && mapLayer.options ? Number(mapLayer.options.region || 0) : 0;
+			var drawn = 0;
+			for(var i=0;i<this._navMeshNodes.length;i++){
+				var node=this._navMeshNodes[i], region=Number(node.Region || 0);
+				if(!Array.isArray(node.Vertices) || node.Vertices.length < 3) continue;
+				if(region > 32767 && region !== currentRegion) continue;
+				if(region <= 32767 && currentRegion > 32767) continue;
+				var points=[], visible=false;
+				for(var j=0;j<node.Vertices.length;j++){
+					var p=node.Vertices[j];
+					var lat=region > 32767 ? 127 + Number(p.Y)/192 : 91 + Number(p.Y)/192;
+					var lng=region > 32767 ? 128 + Number(p.X)/192 : 135 + Number(p.X)/192;
+					var ll=L.latLng(lat,lng); points.push(ll);
+					if(bounds.contains(ll)) visible=true;
+				}
+				if(!visible) continue;
+				var objectNode=node.Kind === 'object' || node.Kind === 'dungeon';
+				L.polygon(points,{
+					color: objectNode ? '#38bdf8' : '#39e75f',
+					weight: 1, opacity: 0.75,
+					fillColor: objectNode ? '#38bdf8' : '#39e75f',
+					fillOpacity: 0.10, interactive:false, pmIgnore:true
+				}).addTo(this._navMeshLayer);
+				if(++drawn >= 12000) break;
+			}
+		},
 		GetCurrentMapCoordinate(latlng){ return CoordMapToSRO(latlng); },
 		ClearDrawingShapes(){
 			// Remove one by one
