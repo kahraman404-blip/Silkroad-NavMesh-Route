@@ -13,5 +13,8 @@ xSROMap tabanlı Silkroad Online haritasına NavMesh üzerinde gerçek rota hesa
 
 Rota hesaplaması yalnız JSON içindeki yönlü `walk` kenarlarını ve tanımlı `teleport` kenarlarını kullanır. Bağlantı olmayan alanlar arasında düz çizgi uydurmaz. Farklı katman/bölgelerdeki rota parçaları ayrı çizilir.
 
+## Harita görselleri
+Orijinal xSROMap'in harita döşemeleri ve minimap/görsel paketi bu depoya kopyalanmadı. Harita görselleri `assets/img/silkroad/minimap/` altında beklenir; kendi harita dosyaların eklendiğinde bu dizin kullanılacaktır. Leaflet ve Geoman kütüphaneleri depoya dahil edilmiştir.
+
 ## Önemli
 Bu ilk entegrasyon aşamasıdır. Rota doğruluğu, yüklenen NavMesh verisinin kapsama alanına ve teleport bağlantılarına bağlıdır. Eksik/bağlantısız NavMesh bölgeleri rota bulunamamasına neden olabilir.
