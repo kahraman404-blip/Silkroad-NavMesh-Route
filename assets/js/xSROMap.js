@@ -63,8 +63,8 @@ var xSROMap = function(){
 		'location':{}
 	};
 	var mappingShapes = {};
-\tvar routePickHandler = null;
-\tvar mappingRoutes = [];
+	var routePickHandler = null;
+	var mappingRoutes = [];
 	// xSRO Map conversions
 	var CoordMapToSRO = function(latlng){
 		// world layer
@@ -245,7 +245,7 @@ var xSROMap = function(){
 	var initEvents = function(){
 		// show SRO coordinates on click
 		map.on('click', function(e){ if(routePickHandler) routePickHandler(CoordMapToSRO(e.latlng)); });
-\t\tmap.on('dblclick', function (e){
+		map.on('dblclick', function (e){
 			// add game coords
 			var coord = CoordMapToSRO(e.latlng);
 			var content = '[<b> X:'+coord.x+" , Y:"+coord.y+" , Z:"+coord.z+" , Region: "+coord.region+ (coord.region<=32767?' ('+(coord.region&0xFF)+','+(coord.region>>8)+')':'')+' </b>]';
@@ -694,16 +694,33 @@ var xSROMap = function(){
 		},
 		// Toolbar for drawing and editing geometry shapes
 		EnableRouteSelection(callback){ routePickHandler = callback; },
-\t\tDisableRouteSelection(){ routePickHandler = null; },
-\t\tClearRoute(){
-\t\t\tfor(var i=0;i<mappingRoutes.length;i++){ var route=mappingRoutes[i]; map.eachLayer(function(layer){ if(layer===route) map.removeLayer(layer); }); }
-\t\t\tmappingRoutes=[];
-\t\t},
-\t\tDrawRouteSegments(segments){
-\t\t\tthis.ClearRoute();
-\t\t\tfor(var i=0;i<segments.length;i++){ var segment=segments[i]; if(!segment.points || segment.points.length<2) continue; var coords=[], first=null; for(var j=0;j<segment.points.length;j++){ var p=segment.points[j], c=fixCoords(p[0],p[1],p[2],p[3]); if(!first) first=c; coords.push(CoordSROToMap(c)); } var route=L.polyline(coords,{color:'#e53935',weight:4,opacity:0.9,pmIgnore:true}); route.xMap={layer:getLayer(first),type:'Route'}; mappingRoutes.push(route); if(route.xMap.layer===mapLayer) route.addTo(map); }
-\t\t},
-\t\tShowDrawingToolbar(position,drawMarker,drawCircleMarker,drawPolyline,drawRectangle,drawPolygon,drawCircle,canEdit,canDrag,canCut,canDelete){
+		EnableRoutePicking(callback){ routePickHandler = callback; },
+		DisableRouteSelection(){ routePickHandler = null; },
+		DisableRoutePicking(){ routePickHandler = null; },
+		ClearRoute(){
+			for(var i=0;i<mappingRoutes.length;i++){ var route=mappingRoutes[i]; map.eachLayer(function(layer){ if(layer===route) map.removeLayer(layer); }); }
+			mappingRoutes=[];
+		},
+		DrawRouteSegments(segments){
+			this.ClearRoute();
+			for(var i=0;i<segments.length;i++){
+				var segment=segments[i];
+				var points=Array.isArray(segment) ? segment : (segment && segment.points ? segment.points : []);
+				if(points.length<2) continue;
+				var coords=[], first=null;
+				for(var j=0;j<points.length;j++){
+					var p=points[j];
+					var c=Array.isArray(p) ? fixCoords(p[0],p[1],p[2],p[3]) : fixCoords(p.x,p.y,p.z,p.region);
+					if(!first) first=c;
+					coords.push(CoordSROToMap(c));
+				}
+				var route=L.polyline(coords,{color:'#e53935',weight:4,opacity:0.9,pmIgnore:true});
+				route.xMap={layer:getLayer(first),type:'Route'};
+				mappingRoutes.push(route);
+				if(route.xMap.layer===mapLayer) route.addTo(map);
+			}
+		},
+		ShowDrawingToolbar(position,drawMarker,drawCircleMarker,drawPolyline,drawRectangle,drawPolygon,drawCircle,canEdit,canDrag,canCut,canDelete){
 			map.pm.addControls({
 				position:position,
 				drawMarker:drawMarker,
