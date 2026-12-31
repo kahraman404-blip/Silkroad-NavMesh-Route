@@ -102,7 +102,8 @@
                         to: e.To,
                         type,
                         npc: e.Npc || null,
-                        dest: e.Dest ?? null
+                        dest: e.Dest ?? null,
+                        line: Array.isArray(e.Line) ? e.Line : []
                     });
                     edgeCount++;
                 }
@@ -186,6 +187,61 @@
             ];
         }
 
+        gamePoint(point, region, height) {
+            const rid = Number(region) & 65535;
+            if (rid > 32767)
+                return [point.X * 10, point.Y * 10, Number(height || 0) * 10, rid];
+
+            const sx = rid & 255;
+            const sy = (rid >> 8) & 255;
+            return [
+                (point.X - (sx - 135) * 192) * 10,
+                (point.Y - (sy - 92) * 192) * 10,
+                Number(height || 0) * 10,
+                rid
+            ];
+        }
+
+        sharedPortal(from, to) {
+            const a = from.Vertices || [];
+            const b = to.Vertices || [];
+            const shared = [];
+
+            for (const p of a) {
+                for (const q of b) {
+                    if (Math.hypot(Number(p.X) - Number(q.X), Number(p.Y) - Number(q.Y)) <= 0.1) {
+                        if (!shared.some(v => Math.hypot(v.X - Number(p.X), v.Y - Number(p.Y)) <= 0.1))
+                            shared.push({ X: Number(p.X), Y: Number(p.Y) });
+                        break;
+                    }
+                }
+            }
+
+            if (shared.length >= 2) {
+                return {
+                    X: (shared[0].X + shared[1].X) / 2,
+                    Y: (shared[0].Y + shared[1].Y) / 2
+                };
+            }
+
+            // Some legacy object links do not carry Line. Use the closest polygon
+            // vertices rather than routing through either cell centre.
+            let best = null, bestDistance = Infinity;
+            for (const p of a) {
+                for (const q of b) {
+                    const d = Math.hypot(Number(p.X) - Number(q.X), Number(p.Y) - Number(q.Y));
+                    if (d < bestDistance) {
+                        bestDistance = d;
+                        best = {
+                            X: (Number(p.X) + Number(q.X)) / 2,
+                            Y: (Number(p.Y) + Number(q.Y)) / 2
+                        };
+                    }
+                }
+            }
+            return best;
+        }
+
         findPath(startCoord, endCoord, progress) {
             if (!this.loaded) throw new Error("Önce NavMesh klasörünü yükleyin.");
 
@@ -241,18 +297,64 @@
             path.push({ node: start, edge: null });
             path.reverse();
 
+            const startWorld = this.world(startCoord);
+            const endWorld = this.world(endCoord);
+            const points = [{
+                coord: this.gamePoint(startWorld, start.Region, startWorld.Height),
+                edge: null,
+                kind: start.Kind
+            }];
+
+            for (let i = 1; i < path.length; i++) {
+                const from = path[i - 1].node;
+                const item = path[i];
+                const edge = item.edge;
+
+                if (edge && edge.type === "teleport") {
+                    points.push({
+                        coord: this.game(item.node),
+                        edge,
+                        kind: item.node.Kind
+                    });
+                    continue;
+                }
+
+                let portal = null;
+                if (edge && Array.isArray(edge.line) && edge.line.length >= 2) {
+                    const p0 = edge.line[0], p1 = edge.line[1];
+                    portal = {
+                        X: (Number(p0.X) + Number(p1.X)) / 2,
+                        Y: (Number(p0.Y) + Number(p1.Y)) / 2
+                    };
+                }
+                if (!portal)
+                    portal = this.sharedPortal(from, item.node);
+
+                // Portal points replace cell-centre waypoints. The closest shared
+                // boundary is used for object links whose exporter has no Line.
+                if (portal) {
+                    points.push({
+                        coord: this.gamePoint(portal, item.node.Region, (from.Height + item.node.Height) / 2),
+                        edge,
+                        kind: item.node.Kind
+                    });
+                }
+            }
+
+            points.push({
+                coord: this.gamePoint(endWorld, goal.Region, endWorld.Height),
+                edge: path.length > 1 ? path[path.length - 1].edge : null,
+                kind: goal.Kind
+            });
+
             return {
-                points: path.map(item => ({
-                    coord: this.game(item.node),
-                    edge: item.edge,
-                    kind: item.node.Kind
-                })),
+                points,
                 examined,
                 cost: costs.get(goal.id),
                 startNode: start.id,
                 goalNode: goal.id,
-                snapStart: distance(this.world(startCoord), start),
-                snapEnd: distance(this.world(endCoord), goal)
+                snapStart: distance(startWorld, start),
+                snapEnd: distance(endWorld, goal)
             };
         }
     }
