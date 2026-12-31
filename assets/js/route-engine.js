@@ -81,7 +81,8 @@
                         Height: Number(n.Height || 0),
                         Kind: n.Kind || "terrain",
                         Shape: n.Shape || "point",
-                        Vertices: Array.isArray(n.Vertices) ? n.Vertices : []
+                        Vertices: Array.isArray(n.Vertices) ? n.Vertices : [],
+                        Blockers: Array.isArray(n.Blockers) ? n.Blockers : []
                     };
                     if (!Number.isFinite(node.X) || !Number.isFinite(node.Y) ||
                         !Number.isFinite(node.Height)) continue;
