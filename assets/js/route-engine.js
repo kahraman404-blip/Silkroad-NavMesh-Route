@@ -242,6 +242,65 @@
             return best;
         }
 
+        funnelPortals(portals) {
+            const area = (a, b, c) =>
+                (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+            const same = (a, b) =>
+                Math.hypot(a.X - b.X, a.Y - b.Y) < 0.0001;
+
+            if (portals.length <= 2)
+                return portals.map((p, i) => ({ point: p.left, index: i }));
+
+            let apex = portals[0].left;
+            let left = portals[1].left;
+            let right = portals[1].right;
+            let apexIndex = 0, leftIndex = 1, rightIndex = 1;
+            const result = [{ point: apex, index: 0 }];
+
+            for (let i = 2; i < portals.length; i++) {
+                const nextLeft = portals[i].left;
+                const nextRight = portals[i].right;
+
+                if (area(apex, right, nextRight) <= 0) {
+                    if (same(apex, right) || area(apex, left, nextRight) > 0) {
+                        right = nextRight;
+                        rightIndex = i;
+                    } else {
+                        result.push({ point: left, index: leftIndex });
+                        apex = left;
+                        apexIndex = leftIndex;
+                        left = apex;
+                        right = apex;
+                        leftIndex = apexIndex;
+                        rightIndex = apexIndex;
+                        i = apexIndex + 1;
+                        continue;
+                    }
+                }
+
+                if (area(apex, left, nextLeft) >= 0) {
+                    if (same(apex, left) || area(apex, right, nextLeft) < 0) {
+                        left = nextLeft;
+                        leftIndex = i;
+                    } else {
+                        result.push({ point: right, index: rightIndex });
+                        apex = right;
+                        apexIndex = rightIndex;
+                        left = apex;
+                        right = apex;
+                        leftIndex = apexIndex;
+                        rightIndex = apexIndex;
+                        i = apexIndex + 1;
+                    }
+                }
+            }
+
+            const end = portals[portals.length - 1].left;
+            if (!same(result[result.length - 1].point, end))
+                result.push({ point: end, index: portals.length - 1 });
+            return result;
+        }
+
         findPath(startCoord, endCoord, progress) {
             if (!this.loaded) throw new Error("Önce NavMesh klasörünü yükleyin.");
 
@@ -279,15 +338,37 @@
                 if (edge.type === "teleport") return null;
                 if (Array.isArray(edge.line) && edge.line.length >= 2) {
                     const p0 = edge.line[0], p1 = edge.line[1];
+                    const a = { X: Number(p0.X), Y: Number(p0.Y) };
+                    const b = { X: Number(p1.X), Y: Number(p1.Y) };
+                    const dx = to.X - from.X, dy = to.Y - from.Y;
+                    const mx = (a.X + b.X) / 2, my = (a.Y + b.Y) / 2;
+                    const sideA = dx * (a.Y - my) - dy * (a.X - mx);
+                    const left = sideA >= 0 ? a : b;
+                    const right = sideA >= 0 ? b : a;
                     return {
-                        X: (Number(p0.X) + Number(p1.X)) / 2,
-                        Y: (Number(p0.Y) + Number(p1.Y)) / 2,
+                        left, right,
+                        X: mx, Y: my,
                         Height: (from.Height + to.Height) / 2
                     };
                 }
                 const shared = this.sharedPortal(from, to);
-                if (shared)
+                if (shared) {
                     shared.Height = (from.Height + to.Height) / 2;
+                    const a = (from.Vertices || []).filter(p =>
+                        (to.Vertices || []).some(q =>
+                            Math.hypot(Number(p.X) - Number(q.X), Number(p.Y) - Number(q.Y)) <= 0.1));
+                    if (a.length >= 2) {
+                        const p0 = { X: Number(a[0].X), Y: Number(a[0].Y) };
+                        const p1 = { X: Number(a[1].X), Y: Number(a[1].Y) };
+                        const dx = to.X - from.X, dy = to.Y - from.Y;
+                        const side = dx * (p0.Y - shared.Y) - dy * (p0.X - shared.X);
+                        shared.left = side >= 0 ? p0 : p1;
+                        shared.right = side >= 0 ? p1 : p0;
+                    } else {
+                        shared.left = shared;
+                        shared.right = shared;
+                    }
+                }
                 return shared;
             };
 
@@ -371,38 +452,85 @@
                 kind: start.Kind
             }];
 
-            for (let i = 1; i < path.length; i++) {
-                const from = path[i - 1].node;
-                const item = path[i];
-                const edge = item.edge;
+            const appendWalkSegment = (segment, segmentStart, segmentEnd, endRegion, endHeight) => {
+                if (!segment.length) {
+                    points.push({
+                        coord: this.gamePoint(segmentEnd, endRegion, endHeight),
+                        edge: null,
+                        kind: goal.Kind
+                    });
+                    return;
+                }
 
-                if (edge && edge.type === "teleport") {
+                const portals = [{
+                    left: segmentStart,
+                    right: segmentStart,
+                    region: segment[0].from.Region,
+                    height: segmentStart.Height || 0,
+                    edge: null,
+                    kind: segment[0].from.Kind
+                }];
+
+                for (const item of segment) {
+                    const portal = item.portal;
+                    if (!portal || !portal.left || !portal.right) continue;
+                    portals.push({
+                        left: portal.left,
+                        right: portal.right,
+                        region: item.node.Region,
+                        height: portal.Height || item.node.Height,
+                        edge: item.edge,
+                        kind: item.node.Kind
+                    });
+                }
+
+                portals.push({
+                    left: segmentEnd,
+                    right: segmentEnd,
+                    region: endRegion,
+                    height: endHeight,
+                    edge: segment.length ? segment[segment.length - 1].edge : null,
+                    kind: goal.Kind
+                });
+
+                for (const waypoint of this.funnelPortals(portals)) {
+                    const meta = portals[Math.min(waypoint.index, portals.length - 1)];
+                    const last = points[points.length - 1];
+                    const coord = this.gamePoint(waypoint.point, meta.region, meta.height);
+                    if (last && last.coord[3] === coord[3] &&
+                        Math.hypot(last.coord[0] - coord[0], last.coord[1] - coord[1]) < 0.01)
+                        continue;
+                    points.push({ coord, edge: meta.edge, kind: meta.kind });
+                }
+            };
+
+            let walkSegment = [];
+            let segmentStart = { X: startWorld.X, Y: startWorld.Y, Height: startWorld.Height };
+            for (let i = 1; i < path.length; i++) {
+                const item = path[i];
+                if (item.edge && item.edge.type === "teleport") {
+                    const fromNode = path[i - 1].node;
+                    const toNode = item.node;
+                    const fromPoint = { X: fromNode.X, Y: fromNode.Y, Height: fromNode.Height };
+                    appendWalkSegment(walkSegment, segmentStart, fromPoint, fromNode.Region, fromNode.Height);
+                    walkSegment = [];
                     points.push({
                         coord: this.game(item.node),
-                        edge,
+                        edge: item.edge,
                         kind: item.node.Kind
                     });
+                    segmentStart = { X: toNode.X, Y: toNode.Y, Height: toNode.Height };
                     continue;
                 }
-
-                const portal = item.portal || null;
-
-                // Portal points replace cell-centre waypoints. The closest shared
-                // boundary is used for object links whose exporter has no Line.
-                if (portal) {
-                    points.push({
-                        coord: this.gamePoint(portal, item.node.Region, (from.Height + item.node.Height) / 2),
-                        edge,
-                        kind: item.node.Kind
-                    });
-                }
+                walkSegment.push({
+                    from: path[i - 1].node,
+                    node: item.node,
+                    edge: item.edge,
+                    portal: item.portal
+                });
             }
 
-            points.push({
-                coord: this.gamePoint(endWorld, goal.Region, endWorld.Height),
-                edge: path.length > 1 ? path[path.length - 1].edge : null,
-                kind: goal.Kind
-            });
+            appendWalkSegment(walkSegment, segmentStart, endWorld, goal.Region, endWorld.Height);
 
             return {
                 points,
