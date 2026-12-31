@@ -872,6 +872,7 @@ var xSROMap = function(){
 			if(zoom < 5) return;
 			var currentRegion = mapLayer && mapLayer.options ? Number(mapLayer.options.region || 0) : 0;
 			var drawn = 0;
+			var blockersDrawn = 0;
 			for(var i=0;i<this._navMeshNodes.length;i++){
 				var node=this._navMeshNodes[i], region=Number(node.Region || 0);
                 // Exporter, object/dungeon node'larına yalnızca yürünebilir üçgenleri yazar.
@@ -889,6 +890,27 @@ var xSROMap = function(){
 					if(bounds.contains(ll)) visible=true;
 				}
 				if(!visible) continue;
+
+				// Kırmızı çizgiler, orijinal NavMesh Raycast'inin engel kabul ettiği
+				// ve terrain hücresinin içine düşen obje kenarlarını gösterir.
+				if(Array.isArray(node.Blockers)){
+					for(var k=0;k<node.Blockers.length;k++){
+						var blocker=node.Blockers[k];
+						if(!blocker || !blocker.Start || !blocker.End) continue;
+						var a=blocker.Start, b=blocker.End;
+						var aLat=region > 32767 ? 127 + Number(a.Y)/192 : 91 + Number(a.Y)/192;
+						var aLng=region > 32767 ? 128 + Number(a.X)/192 : 135 + Number(a.X)/192;
+						var bLat=region > 32767 ? 127 + Number(b.Y)/192 : 91 + Number(b.Y)/192;
+						var bLng=region > 32767 ? 128 + Number(b.X)/192 : 135 + Number(b.X)/192;
+						var aLL=L.latLng(aLat,aLng), bLL=L.latLng(bLat,bLng);
+						if(!bounds.contains(aLL) && !bounds.contains(bLL)) continue;
+						L.polyline([aLL,bLL],{
+							color:'#ff3b30',weight:3,opacity:0.95,
+							interactive:false,pmIgnore:true
+						}).addTo(this._navMeshLayer);
+						if(++blockersDrawn >= 30000) break;
+					}
+				}
 				var objectNode=node.Kind === 'object' || node.Kind === 'dungeon';
 				L.polygon(points,{
 					color: objectNode ? '#38bdf8' : '#39e75f',
