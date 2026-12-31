@@ -38,8 +38,11 @@
                 if (item.edge && item.edge.type === "teleport")
                     current = null;
 
-                if (!current || current.region !== coord[3]) {
-                    current = { region: coord[3], points: [] };
+                // All open-world regions share one map layer. Keep the route
+                // continuous across region borders; dungeon floors remain separate.
+                const layerKey = coord[3] > 32767 ? coord[3] : 0;
+                if (!current || current.region !== layerKey) {
+                    current = { region: layerKey, points: [] };
                     segments.push(current);
                 }
 
