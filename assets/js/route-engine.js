@@ -247,55 +247,118 @@
 
             const start = this.nearest(startCoord);
             const goal = this.nearest(endCoord);
-            const queue = new MinHeap();
-            const costs = new Map([[start.id, 0]]);
-            const previous = new Map();
-            const visited = new Set();
-            let examined = 0;
+            const startWorld = this.world(startCoord);
+            const endWorld = this.world(endCoord);
 
-            queue.push({ id: start.id, cost: 0 });
+            if (start.id === goal.id) {
+                return {
+                    points: [
+                        { coord: this.gamePoint(startWorld, start.Region, startWorld.Height), edge: null, kind: start.Kind },
+                        { coord: this.gamePoint(endWorld, goal.Region, endWorld.Height), edge: null, kind: goal.Kind }
+                    ],
+                    examined: 0,
+                    cost: distance(startWorld, endWorld),
+                    startNode: start.id,
+                    goalNode: goal.id,
+                    snapStart: distance(startWorld, start),
+                    snapEnd: distance(endWorld, goal)
+                };
+            }
+
+            // Search states represent directed cell transitions, not cell centres.
+            // This lets the cost measure the actual sequence of portal crossings.
+            const queue = new MinHeap();
+            const costs = new Map();
+            const states = new Map();
+            let nextStateId = 0;
+            let examined = 0;
+            let bestGoalState = null;
+            let bestGoalCost = Infinity;
+
+            const getPortal = (from, to, edge) => {
+                if (edge.type === "teleport") return null;
+                if (Array.isArray(edge.line) && edge.line.length >= 2) {
+                    const p0 = edge.line[0], p1 = edge.line[1];
+                    return {
+                        X: (Number(p0.X) + Number(p1.X)) / 2,
+                        Y: (Number(p0.Y) + Number(p1.Y)) / 2,
+                        Height: (from.Height + to.Height) / 2
+                    };
+                }
+                return this.sharedPortal(from, to);
+            };
+
+            const addState = (from, to, edge, previousState, cost) => {
+                const id = nextStateId++;
+                const portal = getPortal(from, to, edge);
+                const state = { id, from: from.id, to: to.id, edge, previousState, portal };
+                states.set(id, state);
+                costs.set(id, cost);
+                queue.push({ id, cost });
+            };
+
+            for (const edge of this.edges.get(start.id) || []) {
+                const to = this.nodes.get(edge.to);
+                if (!to) continue;
+                const portal = getPortal(start, to, edge);
+                const initialCost = edge.type === "teleport"
+                    ? 120
+                    : distance(startWorld, portal || to);
+                addState(start, to, edge, null, initialCost);
+            }
 
             while (queue.size) {
                 const current = queue.pop();
-                if (visited.has(current.id)) continue;
-                visited.add(current.id);
-                if (current.id === goal.id) break;
+                if (current.cost !== costs.get(current.id)) continue;
+                if (current.cost >= bestGoalCost) continue;
 
-                const from = this.nodes.get(current.id);
-                for (const edge of this.edges.get(current.id) || []) {
-                    if (visited.has(edge.to)) continue;
-                    const to = this.nodes.get(edge.to);
-                    if (!to) continue;
+                const state = states.get(current.id);
+                const fromNode = this.nodes.get(state.from);
+                const toNode = this.nodes.get(state.to);
+                if (!fromNode || !toNode) continue;
 
-                    // Only exporter-approved directed walk edges and explicit teleport links exist here.
+                if (state.to === goal.id) {
+                    const tailCost = state.edge.type === "teleport"
+                        ? distance(toNode, endWorld)
+                        : distance(state.portal || toNode, endWorld);
+                    const total = current.cost + tailCost;
+                    if (total < bestGoalCost) {
+                        bestGoalCost = total;
+                        bestGoalState = state.id;
+                    }
+                    continue;
+                }
+
+                for (const edge of this.edges.get(state.to) || []) {
+                    const nextNode = this.nodes.get(edge.to);
+                    if (!nextNode) continue;
+                    const nextPortal = getPortal(toNode, nextNode, edge);
                     const stepCost = edge.type === "teleport"
                         ? 120
-                        : Math.max(0.01, distance(from, to));
-                    const nextCost = current.cost + stepCost;
-
-                    if (nextCost < (costs.get(edge.to) ?? Infinity)) {
-                        costs.set(edge.to, nextCost);
-                        previous.set(edge.to, { from: current.id, edge });
-                        queue.push({ id: edge.to, cost: nextCost });
-                    }
+                        : state.edge.type === "teleport"
+                            ? distance(toNode, nextPortal || nextNode)
+                            : distance(state.portal || toNode, nextPortal || nextNode);
+                    addState(toNode, nextNode, edge, state.id, current.cost + stepCost);
                 }
 
                 if (++examined % 100000 === 0 && progress) progress(examined);
             }
 
-            if (!visited.has(goal.id))
+            if (bestGoalState === null)
                 throw new Error("Başlangıç ve hedef arasında geçerli yürüyüş/teleport bağlantısı bulunamadı.");
 
-            const path = [];
-            let id = goal.id;
-            while (id !== start.id) {
-                const step = previous.get(id);
-                if (!step) throw new Error("Rota geri izlenemedi; graph bağlantıları tutarsız.");
-                path.push({ node: this.nodes.get(id), edge: step.edge });
-                id = step.from;
+            const pathStates = [];
+            let stateId = bestGoalState;
+            while (stateId !== null) {
+                const state = states.get(stateId);
+                pathStates.push(state);
+                stateId = state.previousState;
             }
-            path.push({ node: start, edge: null });
-            path.reverse();
+            pathStates.reverse();
+
+            const path = [{ node: start, edge: null }];
+            for (const state of pathStates)
+                path.push({ node: this.nodes.get(state.to), edge: state.edge, portal: state.portal });
 
             const startWorld = this.world(startCoord);
             const endWorld = this.world(endCoord);
@@ -350,7 +413,7 @@
             return {
                 points,
                 examined,
-                cost: costs.get(goal.id),
+                cost: bestGoalCost,
                 startNode: start.id,
                 goalNode: goal.id,
                 snapStart: distance(startWorld, start),
