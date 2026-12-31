@@ -703,21 +703,26 @@ var xSROMap = function(){
 		},
 		DrawRouteSegments(segments){
 			this.ClearRoute();
+			var addRouteLine=function(coords,layer){
+				if(coords.length<2||!layer) return;
+				var route=L.polyline(coords,{color:'#e53935',weight:4,opacity:0.9,pmIgnore:true});
+				route.xMap={layer:layer,type:'Route'};
+				mappingRoutes.push(route);
+				if(layer===mapLayer) route.addTo(map);
+			};
 			for(var i=0;i<segments.length;i++){
 				var segment=segments[i];
-				var points=Array.isArray(segment) ? segment : (segment && segment.points ? segment.points : []);
-				if(points.length<2) continue;
-				var coords=[], first=null;
+				var points=Array.isArray(segment)?segment:(segment&&segment.points?segment.points:[]);
+				var coords=[],activeLayer=null;
 				for(var j=0;j<points.length;j++){
 					var p=points[j];
-					var c=Array.isArray(p) ? fixCoords(p[0],p[1],p[2],p[3]) : fixCoords(p.x,p.y,p.z,p.region);
-					if(!first) first=c;
+					var c=Array.isArray(p)?fixCoords(p[0],p[1],p[2],p[3]):fixCoords(p.x,p.y,p.z,p.region);
+					var layer=getLayer(c);
+					if(activeLayer&&layer!==activeLayer){addRouteLine(coords,activeLayer);coords=[];}
+					activeLayer=layer;
 					coords.push(CoordSROToMap(c));
 				}
-				var route=L.polyline(coords,{color:'#e53935',weight:4,opacity:0.9,pmIgnore:true});
-				route.xMap={layer:getLayer(first),type:'Route'};
-				mappingRoutes.push(route);
-				if(route.xMap.layer===mapLayer) route.addTo(map);
+				addRouteLine(coords,activeLayer);
 			}
 		},
 		ShowDrawingToolbar(position,drawMarker,drawCircleMarker,drawPolyline,drawRectangle,drawPolygon,drawCircle,canEdit,canDrag,canCut,canDelete){
