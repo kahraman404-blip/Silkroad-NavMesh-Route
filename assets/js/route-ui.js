@@ -74,6 +74,7 @@
                 let current = null;
                 for (const item of route.points) {
                     const c = item.coord;
+                    if (item.edge && item.edge.type === "teleport") current = null;
                     if (!current || current.region !== c[3]) {
                         current = { region: c[3], points: [] };
                         segments.push(current);
