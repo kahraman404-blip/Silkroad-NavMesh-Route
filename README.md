@@ -7,7 +7,8 @@ xSROMap üzerinde NavMesh Retici v2 verisiyle gerçek yürünebilir rota hesapla
 2. `navmesh-retici` ile Data.pk2 ve Media.pk2 dosyalarından JSON çıktısı üret.
 3. Çıktıdaki `Index.json` ve `Regions` klasörünü değiştirmeden bırak.
 4. Projeyi HTTP sunucusu üzerinden aç (ör. VS Code Live Server).
-5. Soldaki **NavMesh klasörünü seç** alanından çıktı klasörünü seç; **Haritadan nokta seç** düğmesiyle başlangıç ve hedefi işaretle.
+5. NavMesh çıktı klasörünü ilk kullanımda bir kez seç. Uygulama Index.json ve gerekli bölge JSON dosyalarını tarayıcının IndexedDB alanına kaydeder; sonraki açılışlarda otomatik yükler.
+6. **Haritadan nokta seç** düğmesiyle başlangıç ve hedefi işaretle. Veriyi yenilemek için klasörü tekrar seçebilir, yerel kopyayı kaldırmak için **Kaydı sil** düğmesini kullanabilirsin.
 
 ## Yapı
 - `vendor/xSROMap`: orijinal xSROMap Git submodule.
