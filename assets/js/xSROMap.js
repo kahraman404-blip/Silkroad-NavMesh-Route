@@ -781,6 +781,8 @@ var xSROMap = function(){
 			if(this._routePickHandler){ map.off('click',this._routePickHandler); this._routePickHandler=null; }
 		},
 		ClearRoute(){
+			this.RemoveLocation('route-start');
+			this.RemoveLocation('route-end');
 			for(var id in mappingShapes){ var shape=mappingShapes[id]; if(shape.xMap && shape.xMap.route){ if(shape.xMap.layer===mapLayer) map.removeLayer(shape); delete mappingShapes[id]; } }
 		},
 		DrawRouteSegments(segments){
