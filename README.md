@@ -1,20 +1,23 @@
 # Silkroad NavMesh Route
 
-xSROMap tabanlı Silkroad Online haritasına NavMesh üzerinde gerçek rota hesaplama katmanı ekleme çalışmasıdır.
+xSROMap üzerinde NavMesh Retici v2 verisiyle gerçek yürünebilir rota hesaplar.
 
-## Kaynaklar
-- Harita arayüzü ve Leaflet katmanları: [JellyBitz/xSROMap](https://github.com/JellyBitz/xSROMap)
-- NavMesh veri üreticisi: [kahraman404-blip/navmesh-retici](https://github.com/kahraman404-blip/navmesh-retici)
+## Kurulum
+1. Depoyu alt modülüyle birlikte klonla: `git clone --recurse-submodules https://github.com/kahraman404-blip/Silkroad-NavMesh-Route.git`
+2. `navmesh-retici` ile Data.pk2 ve Media.pk2 dosyalarından JSON çıktısı üret.
+3. Çıktıdaki `Index.json` ve `Regions` klasörünü değiştirmeden bırak.
+4. Projeyi HTTP sunucusu üzerinden aç (ör. VS Code Live Server).
+5. Soldaki **NavMesh klasörünü seç** alanından çıktı klasörünü seç; **Haritadan nokta seç** düğmesiyle başlangıç ve hedefi işaretle.
 
-## NavMesh verisini yükleme
-1. `navmesh-retici` ile JSON çıktısını üret.
-2. Haritada soldaki **NavMesh klasörünü seç** alanından çıktı klasörünü seç. Klasörde `Index.json` ve `Regions/*.json` bulunmalıdır.
-3. **Haritadan nokta seç** düğmesine basıp başlangıç ve hedef noktalarına tıkla.
+## Yapı
+- `vendor/xSROMap`: orijinal xSROMap Git submodule.
+- `assets/js/xSROMap.js`: katmanlara göre rota çizimi ve harita tıklama desteği.
+- `assets/js/route-engine.js`: v2 JSON yükleyici ve yönlü graph üzerinde Dijkstra.
+- `assets/js/route-planner.js`: rota arayüzü.
 
-Rota hesaplaması yalnız JSON içindeki yönlü `walk` kenarlarını ve tanımlı `teleport` kenarlarını kullanır. Bağlantı olmayan alanlar arasında düz çizgi uydurmaz. Farklı katman/bölgelerdeki rota parçaları ayrı çizilir.
+Açık dünya ve dungeon koordinatları ayrı dönüştürülür. Yönlü walk/teleport bağlantıları tersine çevrilmez. Teleport geçişlerinde sahte düz çizgi çizilmez; rota bölge ve katman sınırlarında ayrılır.
 
-## Harita görselleri
-Orijinal xSROMap'in harita döşemeleri ve minimap/görsel paketi bu depoya kopyalanmadı. Harita görselleri `assets/img/silkroad/minimap/` altında beklenir; kendi harita dosyaların eklendiğinde bu dizin kullanılacaktır. Leaflet ve Geoman kütüphaneleri depoya dahil edilmiştir.
+Orijinal harita görselleri/minimap dosyaları değiştirilmedi; xSROMap alt modülü olarak tutulur. NavMesh JSON verisi oyunun Data.pk2 ve Media.pk2 dosyalarından yerel olarak üretilmelidir.
 
-## Önemli
-Bu ilk entegrasyon aşamasıdır. Rota doğruluğu, yüklenen NavMesh verisinin kapsama alanına ve teleport bağlantılarına bağlıdır. Eksik/bağlantısız NavMesh bölgeleri rota bulunamamasına neden olabilir.
+## Sınırlamalar
+Rota yalnız kaynak NavMesh verisinin kapsadığı ve edge ile bağladığı alanlarda bulunur. Eksik node/edge/teleport bağlantısı rota bulunamamasına neden olabilir. İlk sürüm tüm bölge JSON dosyalarını belleğe alır; büyük veri setlerinde yükleme süresi ve RAM kullanımı artabilir.
