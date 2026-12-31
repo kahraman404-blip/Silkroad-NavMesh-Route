@@ -118,15 +118,20 @@
                 const result = await graph.loadFiles(event.target.files, (current, total, region) => {
                     status("Bölge yükleniyor: " + current + "/" + total + " · " + region);
                 });
+                xSROMap.SetNavMeshGeometry(Array.from(graph.nodes.values()), $("navmesh-toggle").checked);
                 status(
                     result.regions.toLocaleString("tr-TR") + " bölge yüklendi · " +
                     result.nodes.toLocaleString("tr-TR") + " düğüm · " +
-                    result.edges.toLocaleString("tr-TR") + " yönlü bağlantı."
+                    result.edges.toLocaleString("tr-TR") + " yönlü bağlantı. NavMesh geometrisi hazır."
                 );
             } catch (error) {
                 status("Yükleme hatası: " + error.message);
                 console.error(error);
             }
+        });
+
+        $("navmesh-toggle").addEventListener("change", event => {
+            xSROMap.SetNavMeshGeometry(Array.from(graph.nodes.values()), event.target.checked);
         });
 
         $("route-pick").addEventListener("click", () => {
