@@ -285,7 +285,10 @@
                         Height: (from.Height + to.Height) / 2
                     };
                 }
-                return this.sharedPortal(from, to);
+                const shared = this.sharedPortal(from, to);
+                if (shared)
+                    shared.Height = (from.Height + to.Height) / 2;
+                return shared;
             };
 
             const addState = (from, to, edge, previousState, cost) => {
