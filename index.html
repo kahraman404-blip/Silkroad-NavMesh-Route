@@ -311,6 +311,19 @@
 		<main class="page-content">
 			<div class="container-fluid">
 				<div id="map"></div>
+				<div id="route-panel" style="position:absolute;z-index:1000;top:18px;left:18px;width:310px;padding:12px;background:#fff;border:1px solid #bbb;border-radius:8px;box-shadow:0 2px 10px #0004;color:#222;font:13px Arial,sans-serif" onclick="L.DomEvent.stopPropagation(event)">
+					<strong style="display:block;margin-bottom:8px">NavMesh Rota Planlayıcı</strong>
+					<label style="display:block;margin-bottom:6px">NavMesh çıktı klasörü:
+						<input id="navmesh-folder" type="file" webkitdirectory directory multiple style="display:block;width:100%;margin-top:5px">
+					</label>
+					<div style="display:flex;gap:6px;margin:8px 0">
+						<button id="route-pick" type="button" class="btn btn-primary btn-sm">Noktaları seç</button>
+						<button id="route-clear" type="button" class="btn btn-secondary btn-sm">Temizle</button>
+					</div>
+					<div style="margin:5px 0"><b>Başlangıç:</b> <span id="route-start">Seçilmedi</span></div>
+					<div style="margin:5px 0"><b>Hedef:</b> <span id="route-end">Seçilmedi</span></div>
+					<div id="route-status" style="margin-top:8px;line-height:1.4">Önce NavMesh klasörünü yükle, sonra noktaları seç.</div>
+				</div>
 			</div>
 		</main><!-- page-content" -->
 
