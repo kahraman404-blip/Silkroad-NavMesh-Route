@@ -270,8 +270,8 @@
             const queue = new MinHeap();
             const costs = new Map();
             const states = new Map();
-            let nextStateId = 0;
             let examined = 0;
+            const settled = new Set();
             let bestGoalState = null;
             let bestGoalCost = Infinity;
 
@@ -289,10 +289,11 @@
             };
 
             const addState = (from, to, edge, previousState, cost) => {
-                const id = nextStateId++;
+                const id = from.id + "__" + to.id + "__" + edge.type;
+                if (settled.has(id) || cost >= (costs.get(id) ?? Infinity))
+                    return;
                 const portal = getPortal(from, to, edge);
-                const state = { id, from: from.id, to: to.id, edge, previousState, portal };
-                states.set(id, state);
+                states.set(id, { id, from: from.id, to: to.id, edge, previousState, portal });
                 costs.set(id, cost);
                 queue.push({ id, cost });
             };
@@ -309,8 +310,9 @@
 
             while (queue.size) {
                 const current = queue.pop();
-                if (current.cost !== costs.get(current.id)) continue;
+                if (current.cost !== costs.get(current.id) || settled.has(current.id)) continue;
                 if (current.cost >= bestGoalCost) continue;
+                settled.add(current.id);
 
                 const state = states.get(current.id);
                 const fromNode = this.nodes.get(state.from);
