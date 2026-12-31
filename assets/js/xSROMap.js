@@ -62,7 +62,7 @@ var xSROMap = function(){
 		'player':{},
 		'location':{}
 	};
-	var mappingShapes = {};
+	var mappingShapes = {};\n\tvar routePickHandler = null;\n\tvar mappingRoutes = [];
 	// xSRO Map conversions
 	var CoordMapToSRO = function(latlng){
 		// world layer
@@ -242,7 +242,7 @@ var xSROMap = function(){
 	};
 	var initEvents = function(){
 		// show SRO coordinates on click
-		map.on('dblclick', function (e){
+		map.on('click', function(e){ if(routePickHandler) routePickHandler(CoordMapToSRO(e.latlng)); });\n\t\tmap.on('dblclick', function (e){
 			// add game coords
 			var coord = CoordMapToSRO(e.latlng);
 			var content = '[<b> X:'+coord.x+" , Y:"+coord.y+" , Z:"+coord.z+" , Region: "+coord.region+ (coord.region<=32767?' ('+(coord.region&0xFF)+','+(coord.region>>8)+')':'')+' </b>]';
@@ -686,7 +686,7 @@ var xSROMap = function(){
 			toClipboard(window.location.href.split(/\?|#/)[0]+'?x='+coord.x+'&y='+coord.y+'&z='+coord.z+'&region='+coord.region);
 		},
 		// Toolbar for drawing and editing geometry shapes
-		ShowDrawingToolbar(position,drawMarker,drawCircleMarker,drawPolyline,drawRectangle,drawPolygon,drawCircle,canEdit,canDrag,canCut,canDelete){
+		EnableRouteSelection(callback){ routePickHandler = callback; },\n\t\tDisableRouteSelection(){ routePickHandler = null; },\n\t\tClearRoute(){\n\t\t\tfor(var i=0;i<mappingRoutes.length;i++){ var route=mappingRoutes[i]; map.eachLayer(function(layer){ if(layer===route) map.removeLayer(layer); }); }\n\t\t\tmappingRoutes=[];\n\t\t},\n\t\tDrawRouteSegments(segments){\n\t\t\tthis.ClearRoute();\n\t\t\tfor(var i=0;i<segments.length;i++){ var segment=segments[i]; if(!segment.points || segment.points.length<2) continue; var coords=[], first=null; for(var j=0;j<segment.points.length;j++){ var p=segment.points[j], c=fixCoords(p[0],p[1],p[2],p[3]); if(!first) first=c; coords.push(CoordSROToMap(c)); } var route=L.polyline(coords,{color:'#e53935',weight:4,opacity:0.9,pmIgnore:true}); route.xMap={layer:getLayer(first),type:'Route'}; mappingRoutes.push(route); if(route.xMap.layer===mapLayer) route.addTo(map); }\n\t\t},\n\t\tShowDrawingToolbar(position,drawMarker,drawCircleMarker,drawPolyline,drawRectangle,drawPolygon,drawCircle,canEdit,canDrag,canCut,canDelete){
 			map.pm.addControls({
 				position:position,
 				drawMarker:drawMarker,
