@@ -132,6 +132,39 @@
             };
         }
 
+        closestPointOnNode(target, node) {
+            const vertices = (node.Vertices || []).map(p => ({ X: Number(p.X), Y: Number(p.Y) }));
+            if (vertices.length < 3)
+                return { X: node.X, Y: node.Y, Height: node.Height };
+
+            let inside = false;
+            for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+                const a = vertices[i], b = vertices[j];
+                if ((a.Y > target.Y) !== (b.Y > target.Y) &&
+                    target.X < (b.X - a.X) * (target.Y - a.Y) / (b.Y - a.Y) + a.X)
+                    inside = !inside;
+            }
+            if (inside)
+                return { X: target.X, Y: target.Y, Height: node.Height };
+
+            let best = null, bestDistance = Infinity;
+            for (let i = 0; i < vertices.length; i++) {
+                const a = vertices[i], b = vertices[(i + 1) % vertices.length];
+                const dx = b.X - a.X, dy = b.Y - a.Y;
+                const lengthSquared = dx * dx + dy * dy;
+                const t = lengthSquared > 0
+                    ? Math.max(0, Math.min(1, ((target.X - a.X) * dx + (target.Y - a.Y) * dy) / lengthSquared))
+                    : 0;
+                const point = { X: a.X + t * dx, Y: a.Y + t * dy, Height: node.Height };
+                const d = Math.hypot(target.X - point.X, target.Y - point.Y);
+                if (d < bestDistance) {
+                    bestDistance = d;
+                    best = point;
+                }
+            }
+            return best;
+        }
+
         nearest(coord) {
             const target = this.world(coord);
             const region = Number(coord.region) & 65535;
@@ -157,10 +190,11 @@
             for (const node of this.nodes.values()) {
                 if (!candidateRegions.has(node.Region)) continue;
                 if ((node.Region > 32767) !== isDungeon) continue;
-                const d = distance(target, node);
+                const snapPoint = this.closestPointOnNode(target, node);
+                const d = distance(target, { ...snapPoint, Height: node.Height });
                 if (d < bestDistance) {
                     bestDistance = d;
-                    best = node;
+                    best = { ...node, _snapPoint: snapPoint };
                 }
             }
 
@@ -386,8 +420,10 @@
 
             const start = this.nearest(startCoord);
             const goal = this.nearest(endCoord);
-            const startWorld = this.world(startCoord);
-            const endWorld = this.world(endCoord);
+            const selectedStart = this.world(startCoord);
+            const selectedEnd = this.world(endCoord);
+            const startWorld = { ...start._snapPoint, Height: start.Height };
+            const endWorld = { ...goal._snapPoint, Height: goal.Height };
 
             if (start.id === goal.id) {
                 return {
@@ -399,8 +435,8 @@
                     cost: distance(startWorld, endWorld),
                     startNode: start.id,
                     goalNode: goal.id,
-                    snapStart: distance(startWorld, start),
-                    snapEnd: distance(endWorld, goal)
+                    snapStart: distance(selectedStart, startWorld),
+                    snapEnd: distance(selectedEnd, endWorld)
                 };
             }
 
@@ -615,16 +651,17 @@
             // Apply obstacle avoidance after funnel smoothing so the final
             // player-facing polyline cannot pass straight through known blockers.
             const traversedNodes = [start, ...pathStates.map(state => this.nodes.get(state.to)).filter(Boolean)];
-            const safePoints = this.routeAroundBlockers(points, traversedNodes);
+            // The NavMesh graph already defines valid walk transitions. Do not
+            // add speculative detours from diagnostic blocker overlays.
 
             return {
-                points: safePoints,
+                points,
                 examined,
                 cost: bestGoalCost,
                 startNode: start.id,
                 goalNode: goal.id,
-                snapStart: distance(startWorld, start),
-                snapEnd: distance(endWorld, goal)
+                snapStart: distance(selectedStart, startWorld),
+                snapEnd: distance(selectedEnd, endWorld)
             };
         }
     }
