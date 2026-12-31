@@ -365,8 +365,6 @@
             for (const state of pathStates)
                 path.push({ node: this.nodes.get(state.to), edge: state.edge, portal: state.portal });
 
-            const startWorld = this.world(startCoord);
-            const endWorld = this.world(endCoord);
             const points = [{
                 coord: this.gamePoint(startWorld, start.Region, startWorld.Height),
                 edge: null,
@@ -387,16 +385,7 @@
                     continue;
                 }
 
-                let portal = null;
-                if (edge && Array.isArray(edge.line) && edge.line.length >= 2) {
-                    const p0 = edge.line[0], p1 = edge.line[1];
-                    portal = {
-                        X: (Number(p0.X) + Number(p1.X)) / 2,
-                        Y: (Number(p0.Y) + Number(p1.Y)) / 2
-                    };
-                }
-                if (!portal)
-                    portal = this.sharedPortal(from, item.node);
+                const portal = item.portal || null;
 
                 // Portal points replace cell-centre waypoints. The closest shared
                 // boundary is used for object links whose exporter has no Line.
