@@ -273,7 +273,7 @@
                         right = apex;
                         leftIndex = apexIndex;
                         rightIndex = apexIndex;
-                        i = apexIndex + 1;
+                        i = apexIndex;
                         continue;
                     }
                 }
@@ -290,7 +290,7 @@
                         right = apex;
                         leftIndex = apexIndex;
                         rightIndex = apexIndex;
-                        i = apexIndex + 1;
+                        i = apexIndex;
                     }
                 }
             }
