@@ -887,8 +887,9 @@ var xSROMap = function(){
 				var e=edges[j];
 				if(!e || !Array.isArray(e.Points) || e.Points.length!==2) continue;
 				var flag=String(e.Flag||'').toLowerCase();
-				var color=flag.indexOf('blocked')>=0?'#ff3030':(flag.indexOf('railing')>=0?'#258cff':'#36d66b');
-				var line=L.polyline(coords(e.Region,e.Points),{renderer:renderer,color:color,weight:flag.indexOf('blocked')>=0?1.5:1,opacity:0.95,interactive:false,pmIgnore:true});
+				var isBlocked=flag.indexOf('blocked')>=0||flag.indexOf('blockdst2src')>=0||flag.indexOf('blocksrc2dst')>=0;
+				var color=isBlocked?'#ff3030':(flag.indexOf('railing')>=0?'#258cff':'#36d66b');
+				var line=L.polyline(coords(e.Region,e.Points),{renderer:renderer,color:color,weight:isBlocked?1.5:1,opacity:0.95,interactive:false,pmIgnore:true});
 				var ec=fixCoords(e.Points[0][0],e.Points[0][1],0,e.Region), elayer=getLayer(ec);
 				line.xMap={layer:elayer,type:'Polyline',id:'navmesh_edge_'+j,navmesh:true};
 				mappingShapes[line.xMap.id]=line;
