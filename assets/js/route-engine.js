@@ -302,6 +302,85 @@
             return result;
         }
 
+        // Route around obstacle segments inside the traversed terrain cells.
+        // WalkablePoint (when present) identifies the safe side of a blocker.
+        routeAroundBlockers(points, nodes) {
+            const result = points.map(p => ({ ...p, coord: p.coord.slice() }));
+            const blockers = [];
+            for (const node of nodes) {
+                for (const b of node.Blockers || []) {
+                    if (!b || !b.Start || !b.End) continue;
+                    blockers.push({ node, a: { X: Number(b.Start.X), Y: Number(b.Start.Y) },
+                        b: { X: Number(b.End.X), Y: Number(b.End.Y) },
+                        walk: b.WalkablePoint ? { X: Number(b.WalkablePoint.X), Y: Number(b.WalkablePoint.Y) } : null });
+                }
+            }
+            const cross = (a,b,c,d) => {
+                const orient=(p,q,r)=>(q.X-p.X)*(r.Y-p.Y)-(q.Y-p.Y)*(r.X-p.X);
+                const x1=orient(a,b,c),x2=orient(a,b,d),x3=orient(c,d,a),x4=orient(c,d,b);
+                return x1*x2 < -1e-8 && x3*x4 < -1e-8;
+            };
+            const inside = (p, poly) => {
+                let hit=false;
+                for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+                    const a=poly[i],b=poly[j];
+                    if(((a.Y>p.Y)!==(b.Y>p.Y)) &&
+                       p.X < (b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y)+a.X) hit=!hit;
+                }
+                return hit;
+            };
+            const toWorld = (coord) => {
+                const rid=Number(coord[3])&65535;
+                if(rid>32767) return {X:coord[0]/10,Y:coord[1]/10};
+                return {X:(coord[0]/10)+((rid&255)-135)*192,
+                    Y:(coord[1]/10)+(((rid>>8)&255)-92)*192};
+            };
+            const toGame = (p, template) => {
+                const rid=Number(template[3])&65535;
+                if(rid>32767) return [p.X*10,p.Y*10,template[2],rid];
+                return [(p.X-((rid&255)-135)*192)*10,
+                    (p.Y-(((rid>>8)&255)-92)*192)*10,template[2],rid];
+            };
+            const clearance=1.25;
+            for(let i=0;i<result.length-1;i++){
+                const p0=result[i],p1=result[i+1];
+                if(!p0.coord||!p1.coord||p0.coord[3]!==p1.coord[3]) continue;
+                let a=toWorld(p0.coord), b=toWorld(p1.coord);
+                for(const item of blockers){
+                    if(item.node.Region!==p0.coord[3] || !cross(a,b,item.a,item.b)) continue;
+                    const dx=item.b.X-item.a.X,dy=item.b.Y-item.a.Y,len=Math.hypot(dx,dy);
+                    if(len<0.001) continue;
+                    let nx=-dy/len,ny=dx/len;
+                    const mid={X:(item.a.X+item.b.X)/2,Y:(item.a.Y+item.b.Y)/2};
+                    let safe=item.walk;
+                    if(!safe && item.node.Vertices && item.node.Vertices.length>=3){
+                        safe={X:item.node.Vertices.reduce((v,p)=>v+Number(p.X),0)/item.node.Vertices.length,
+                              Y:item.node.Vertices.reduce((v,p)=>v+Number(p.Y),0)/item.node.Vertices.length};
+                    }
+                    if(safe && (safe.X-mid.X)*nx+(safe.Y-mid.Y)*ny<0){nx=-nx;ny=-ny;}
+                    const candidates=[];
+                    for(const end of [item.a,item.b]){
+                        for(const sign of [-1,1]){
+                            const q={X:end.X+dx/len*clearance*sign+nx*clearance,
+                                     Y:end.Y+dy/len*clearance*sign+ny*clearance};
+                            const poly=(item.node.Vertices||[]).map(v=>({X:Number(v.X),Y:Number(v.Y)}));
+                            if(poly.length>=3 && !inside(q,poly)) continue;
+                            if(cross(a,q,item.a,item.b)||cross(q,b,item.a,item.b)) continue;
+                            candidates.push({q,cost:Math.hypot(a.X-q.X,a.Y-q.Y)+Math.hypot(q.X-b.X,q.Y-b.Y)});
+                        }
+                    }
+                    if(!candidates.length) continue;
+                    candidates.sort((x,y)=>x.cost-y.cost);
+                    const q=candidates[0].q;
+                    result.splice(i+1,0,{coord:toGame(q,p0.coord),edge:null,kind:p0.kind});
+                    a=q;
+                    i++;
+                    break;
+                }
+            }
+            return result;
+        }
+
         findPath(startCoord, endCoord, progress) {
             if (!this.loaded) throw new Error("Önce NavMesh klasörünü yükleyin.");
 
@@ -533,8 +612,13 @@
 
             appendWalkSegment(walkSegment, segmentStart, endWorld, goal.Region, endWorld.Height);
 
+            // Apply obstacle avoidance after funnel smoothing so the final
+            // player-facing polyline cannot pass straight through known blockers.
+            const traversedNodes = [start, ...pathStates.map(state => this.nodes.get(state.to)).filter(Boolean)];
+            const safePoints = this.routeAroundBlockers(points, traversedNodes);
+
             return {
-                points,
+                points: safePoints,
                 examined,
                 cost: bestGoalCost,
                 startNode: start.id,
