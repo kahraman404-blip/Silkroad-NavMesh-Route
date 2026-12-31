@@ -4,7 +4,7 @@ const graph=new SilkroadNavMesh();let start=null,end=null,picking=false;
 const $=id=>document.getElementById(id),status=t=>{const e=$("route-status");if(e)e.textContent=t;};
 function fmt(c){return c?"X "+Math.round(c.x)+" / Y "+Math.round(c.y)+" / Z "+Math.round(c.z||0)+" / Bölge "+c.region:"Seçilmedi";}
 function calculate(){try{status("NavMesh üzerinde rota aranıyor...");const route=graph.findPath(start,end,n=>status("Aranıyor: "+n.toLocaleString("tr-TR")+" düğüm"));const segments=[];let current=null;
- for(const item of route.points){const c=item.coord;if(item.edge&&item.edge.type==="teleport")current=null;if(!current||current.region!==c[3]){current={region:c[3],points:[]};segments.push(current);}current.points.push(c);}
+ for(const item of route.points){const c=item.coord;if(item.edge&&item.edge.type==="teleport")current=null;if(!current||current.region!==c[3]){current={region:c[3],points:[]};segments.push(current);}current.points.push({x:c[0],y:c[1],z:c[2],region:c[3]});}
  xSROMap.RemoveLocation("route-start");xSROMap.RemoveLocation("route-end");
   const first=route.points[0].coord,last=route.points[route.points.length-1].coord;
   xSROMap.AddLocation("route-start","<b>Başlangıç</b>",first[0],first[1],first[2],first[3]);
