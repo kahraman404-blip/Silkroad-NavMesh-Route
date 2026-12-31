@@ -47,7 +47,7 @@ L.Marker.addInitHook(function(){
 var xSROMap = function(){
 	'use strict';
 	// image host url location
-	var imgHost = 'https://raw.githubusercontent.com/JellyBitz/xSROMap/master/assets/img/silkroad/minimap/';
+	var imgHost = 'vendor/xSROMap/assets/img/silkroad/minimap/';
 	// map handler
 	var map;
 	// current tile layer
