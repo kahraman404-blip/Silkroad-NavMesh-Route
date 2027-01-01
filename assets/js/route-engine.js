@@ -224,8 +224,13 @@
             };
             const from = place(startCoord), to = place(endCoord), portals = this.portals(), banned = new Set();
             // Bir yürüme parçası çıkmazsa onu eleyip başka kapı dene.
+            let lastWalkError = null;
             for (let attempt = 0; attempt < 6; attempt++) {
-                const legs = this.plan(from, to, portals, banned); if (!legs) break;
+                const legs = this.plan(from, to, portals, banned);
+                if (!legs) {
+                    throw new Error("Bağlantılı rota bulunamadı. Kullanılabilir teleport bağlantısı: " + portals.length +
+                        ". Başlangıç alanı: " + this.areas()(from.cell.id) + ", hedef alanı: " + this.areas()(to.cell.id) + ".");
+                }
                 const points = []; let examined = 0, cost = 0, last = null, failed = null;
                 for (const leg of legs) {
                     if (leg.portal) {
@@ -234,7 +239,7 @@
                         continue;
                     }
                     try { last = this.walkPath(coordOf(leg.from), coordOf(leg.to), progress); }
-                    catch (error) { failed = leg; break; }
+                    catch (error) { lastWalkError = error; failed = leg; break; }
                     examined += last.examined; cost += last.cost;
                     points.push(...(points.length ? last.points.slice(1) : last.points));
                 }
@@ -244,7 +249,8 @@
                 };
                 banned.add(failed.from.cell.id + ">" + failed.to.cell.id);
             }
-            throw new Error("Yürüyerek veya ışınlanarak bir yol bulunamadı.");
+            throw new Error("Yürüyerek veya ışınlanarak bir yol bulunamadı. Kullanılabilir teleport: " + portals.length +
+                (lastWalkError ? ". Son yürüme hatası: " + lastWalkError.message : "."));
         }
         // Izgara üzerinde A*: her adım yürünebilir hücrenin içinde kalmalı ve duvar çizgisini kesmemeli.
         // Hücre kimliği de durumda tutulur; böylece köprü ile altındaki zemin karışmaz.
