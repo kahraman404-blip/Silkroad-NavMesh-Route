@@ -255,6 +255,32 @@
                 return result;
             };
             const center = node => ({ X: node.X, Y: node.Y, Height: node.Height });
+            // Normal dünya bölgelerinde teleportları yalnızca başlangıç-hedef
+            // koridorunda ve hedef yönünde ilerleme sağlıyorsa kullan.
+            // Dungeon katmanlarında koordinatlar ortak dünya düzleminde değildir;
+            // bu geçişleri NavMesh'in gerçek bağlantısına bırak.
+            const a = this.world(startCoord), b = this.world(endCoord);
+            const vx = b.X - a.X, vy = b.Y - a.Y;
+            const lineLength2 = vx * vx + vy * vy;
+            const lineLength = Math.sqrt(lineLength2);
+            const corridor = Math.max(192, Math.min(320, lineLength * 0.12));
+            const projection = node => {
+                const dx = node.X - a.X, dy = node.Y - a.Y;
+                const t = lineLength2 > 0 ? (dx * vx + dy * vy) / lineLength2 : 0;
+                return { t, side: Math.abs(dx * vy - dy * vx) / Math.max(lineLength, 1) };
+            };
+            const normalWorldNode = node => Number(node.Region) <= 32767;
+            const teleportCost = (node, next) => {
+                if (!normalWorldNode(node) || !normalWorldNode(next)) return 300;
+                const entry = projection(node), exit = projection(next);
+                // Yanlış yönde giden veya hedef doğrultusundan kopuk teleportları ele.
+                if (entry.t < -0.08 || entry.t > 1.08 ||
+                    exit.t <= entry.t + 0.015 ||
+                    entry.side > corridor || exit.side > corridor * 1.5)
+                    return Infinity;
+                const detour = entry.side + exit.side;
+                return 35 + detour * 0.35;
+            };
             const queue = new MinHeap(), costs = new Map([[from.cell.id, 0]]), previous = new Map();
             queue.push({ id: from.cell.id, cost: 0 });
             let examined = 0, found = false;
@@ -268,12 +294,10 @@
                 for (const item of neighbors(current.id)) {
                     const next = this.nodes.get(item.id);
                     if (!next) continue;
-                    // Yürüme maliyeti gerçek hücre merkezleri arası mesafedir.
-                    // Teleport sabit ve düşük maliyetlidir; böylece rota üzerindeki
-                    // gerçek ışınlanma bağlantıları yürüyüşe tercih edilir.
                     const stepCost = item.edge.type === "teleport"
-                        ? 120
+                        ? teleportCost(node, next)
                         : distance(center(node), center(next));
+                    if (!Number.isFinite(stepCost)) continue;
                     const nextCost = current.cost + stepCost;
                     if (nextCost >= (costs.get(item.id) ?? Infinity)) continue;
                     costs.set(item.id, nextCost);
