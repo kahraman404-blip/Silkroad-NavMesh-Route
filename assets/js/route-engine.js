@@ -149,20 +149,38 @@
         }
         // Her ışınlanma: hangi hücreden binilir, hangi hücreye inilir.
         portals() {
+            // Walk kenarı her veri setinde aynı yönde yazılmayabilir.
+            // Teleport kapısının hem giden hem gelen walk komşularını tara.
+            const incoming = new Map();
+            for (const [from, list] of this.edges) for (const edge of list) {
+                if (edge.type !== "walk") continue;
+                if (!incoming.has(edge.to)) incoming.set(edge.to, []);
+                incoming.get(edge.to).push(from);
+            }
             const beside = gate => {
-                for (const e of this.edges.get(gate.id) || []) {
-                    const cell = this.nodes.get(e.to);
-                    if (e.type === "walk" && cell && cell.Vertices.length >= 3) {
-                        const p = this.closestPointOnNode(gate, cell);
-                        return { cell, X: p.X, Y: p.Y, Height: cell.Height, Region: cell.Region };
+                const ids = new Set();
+                for (const edge of this.edges.get(gate.id) || [])
+                    if (edge.type === "walk") ids.add(edge.to);
+                for (const id of incoming.get(gate.id) || []) ids.add(id);
+
+                let best = null, bestDistance = Infinity;
+                for (const id of ids) {
+                    const cell = this.nodes.get(id);
+                    if (!cell || !Array.isArray(cell.Vertices) || cell.Vertices.length < 3) continue;
+                    const p = this.closestPointOnNode(gate, cell);
+                    const d = Math.hypot(gate.X - p.X, gate.Y - p.Y);
+                    if (d < bestDistance) {
+                        bestDistance = d;
+                        best = { cell, X: p.X, Y: p.Y, Height: cell.Height, Region: cell.Region };
                     }
                 }
-                return null;
+                return best;
             };
             const result = [];
             for (const [from, list] of this.edges) for (const edge of list) {
                 if (edge.type !== "teleport") continue;
-                const gate = this.nodes.get(from), exit = this.nodes.get(edge.to), a = gate && beside(gate), b = exit && beside(exit);
+                const gate = this.nodes.get(from), exit = this.nodes.get(edge.to);
+                const a = gate && beside(gate), b = exit && beside(exit);
                 if (a && b) result.push({ a, b, gate, edge });
             }
             return result;
