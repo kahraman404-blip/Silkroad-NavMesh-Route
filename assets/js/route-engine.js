@@ -24,7 +24,8 @@
     class SilkroadNavMesh {
         constructor() {
             this.nodes = new Map(); this.edges = new Map(); this.loaded = false; this.index = null;
-            this.stats = { nodes: 0, edges: 0, regions: 0 };
+            this.mediaData = null;
+            this.stats = { nodes: 0, edges: 0, regions: 0, npcPositions: 0, teleports: 0, teleportLinks: 0 };
         }
         async loadFiles(fileList, progress) {
             const files = Array.from(fileList || []);
@@ -229,9 +230,80 @@
             }
             return null;
         }
-        // Teleport ağı xSROMap'in NPCs ve TPs verilerinden kurulur.
-        // Yürüyüş ağı ise yalnızca NavMesh walk kenarlarından gelir.
+        // Media.pk2 JSON verisini rota motoruna bağla. ID'ler group + id
+        // anahtarıyla eşleştirilir; teleportbuilding adları teleports.json'a
+        // parser tarafından objectCode üzerinden zaten eklenmiştir.
+        setMediaData(data) {
+            if (!data || !Array.isArray(data.npcpositions) ||
+                !Array.isArray(data.teleports) || !Array.isArray(data.teleportlinks) ||
+                !Array.isArray(data.teleportbuildings))
+                throw new Error("Media.pk2 JSON veri kümesi eksik veya geçersiz.");
+            this.mediaData = data;
+            this.stats.npcPositions = data.npcpositions.length;
+            this.stats.teleports = data.teleports.length;
+            this.stats.teleportLinks = data.teleportlinks.length;
+            return {
+                npcPositions: data.npcpositions.length,
+                teleports: data.teleports.length,
+                teleportLinks: data.teleportlinks.length,
+                teleportBuildings: data.teleportbuildings.length
+            };
+        }
+        // Öncelikle Media.pk2 teleportdata + teleportlink verisini kullan.
+        // Eski xSROMap NPC/TP listeleri yalnız Media JSON yüklenememişse yedektir.
         externalTeleportLinks() {
+            if (this.mediaData) {
+                const links = new Map(), snapped = new Map();
+                const points = new Map();
+                for (const point of this.mediaData.teleports) {
+                    const key = Number(point.group) + ":" + Number(point.id);
+                    if (Number.isFinite(Number(point.region)) &&
+                        Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.z)))
+                        points.set(key, point);
+                }
+                const snap = point => {
+                    const key = [point.x, point.y, point.z || 0, Number(point.region) & 65535].join("|");
+                    if (snapped.has(key)) return snapped.get(key);
+                    try {
+                        const cell = this.nearest({
+                            x: Number(point.x), y: Number(point.y),
+                            z: Number(point.z || 0), region: Number(point.region) & 65535
+                        });
+                        const result = {
+                            cell, X: cell._snapPoint.X, Y: cell._snapPoint.Y,
+                            Height: cell.Height, Region: cell.Region
+                        };
+                        snapped.set(key, result);
+                        return result;
+                    } catch (_) {
+                        snapped.set(key, null);
+                        return null;
+                    }
+                };
+                for (const link of this.mediaData.teleportlinks) {
+                    const source = points.get(Number(link.group) + ":" + Number(link.sourceId));
+                    const target = points.get(Number(link.group) + ":" + Number(link.targetId));
+                    if (!source || !target) continue;
+                    const from = snap(source), to = snap(target);
+                    if (!from || !to || from.cell.id === to.cell.id) continue;
+                    if (!links.has(from.cell.id)) links.set(from.cell.id, []);
+                    const list = links.get(from.cell.id);
+                    if (list.some(item => item.id === to.cell.id)) continue;
+                    list.push({
+                        id: to.cell.id,
+                        edge: {
+                            type: "teleport",
+                            npc: source.name || source.code || source.objectCode || null,
+                            dest: target.name || target.code || target.objectCode || null,
+                            sourceTeleportId: source.id,
+                            targetTeleportId: target.id,
+                            group: link.group
+                        }
+                    });
+                }
+                return links;
+            }
+
             const links = new Map(), snapped = new Map();
             const cityNames = new Set([
                 "hotan", "donwhang", "jangan", "samarkand", "constantinople",
