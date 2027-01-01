@@ -233,6 +233,11 @@
         // Yürüyüş ağı ise yalnızca NavMesh walk kenarlarından gelir.
         externalTeleportLinks() {
             const links = new Map(), snapped = new Map();
+            const cityNames = new Set([
+                "hotan", "donwhang", "jangan", "samarkand", "constantinople",
+                "alexandria (north)", "alexandria (south)"
+            ]);
+            const isCity = name => cityNames.has(String(name || "").trim().toLowerCase());
             const snap = point => {
                 if (!point || !Number.isFinite(Number(point.region))) return null;
                 const key = [point.x, point.y, point.z || 0, point.region].join("|");
@@ -247,20 +252,33 @@
                     return null;
                 }
             };
-            const add = (source, destination) => {
-                if (!source || !destination || !Array.isArray(source.teleport)) return;
+            const addLink = (from, to, npc, dest, reverse) => {
+                if (!from || !to || from.cell.id === to.cell.id) return;
+                if (!links.has(from.cell.id)) links.set(from.cell.id, []);
+                const list = links.get(from.cell.id);
+                if (list.some(item => item.id === to.cell.id && item.edge.npc === npc && item.edge.dest === dest)) return;
+                list.push({
+                    id: to.cell.id,
+                    edge: { type: "teleport", npc: npc || null, dest: dest || null, ...(reverse ? { reverse: true } : {}) }
+                });
+            };
+            const add = (source, allowCityReverse) => {
+                if (!source || !Array.isArray(source.teleport)) return;
                 for (const target of source.teleport) {
                     const from = snap(source), to = snap(target);
-                    if (!from || !to || from.cell.id === to.cell.id) continue;
-                    if (!links.has(from.cell.id)) links.set(from.cell.id, []);
-                    const list = links.get(from.cell.id);
-                    if (list.some(item => item.id === to.cell.id && item.edge.npc === source.name && item.edge.dest === target.name)) continue;
-                    list.push({ id: to.cell.id, edge: { type: "teleport", npc: source.name || null, dest: target.name || null } });
+                    if (!from || !to) continue;
+                    addLink(from, to, source.name, target.name, false);
+                    // Şehir kapılarındaki tek yönlü kayıtları karşı yönde de ekle.
+                    // NPC/dungeon ve kale teleportlarını genel olarak tersine çevirmiyoruz.
+                    if (allowCityReverse && isCity(target.name))
+                        addLink(to, from, target.name, source.name, true);
                 }
             };
-            // NPC gemileri/taşıyıcıları ve haritadaki sabit teleportlar.
-            for (const npc of (global.NPCs || [])) add(npc, npc);
-            for (const tp of (global.TPs || [])) add(tp, tp);
+            for (const npc of (global.NPCs || [])) add(npc, false);
+            for (const tp of (global.TPs || [])) {
+                const isDimensionalGate = String(tp.name || "").trim().toLowerCase().startsWith("dimensional gate");
+                add(tp, isDimensionalGate);
+            }
             return links;
         }
         // Rota doğrudan NavMesh hücre bağlantılarından çıkarılır.
