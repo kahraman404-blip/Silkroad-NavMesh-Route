@@ -96,7 +96,7 @@
     }
 
     function showGraph(result, source) {
-        xSROMap.SetNavMeshGeometry(Array.from(graph.nodes.values()), $("navmesh-toggle").checked);
+        // NavMesh yalnızca rota motorunun belleğinde tutulur; harita katmanına çizilmez.
         status(
             result.regions.toLocaleString("tr-TR") + " bölge · " +
             result.nodes.toLocaleString("tr-TR") + " düğüm · " +
@@ -216,10 +216,6 @@
                 status("Yükleme hatası: " + error.message);
                 console.error(error);
             }
-        });
-
-        $("navmesh-toggle").addEventListener("change", event => {
-            xSROMap.SetNavMeshGeometry(Array.from(graph.nodes.values()), event.target.checked);
         });
 
         $("navmesh-cache-clear").addEventListener("click", async () => {
