@@ -229,6 +229,40 @@
             }
             return null;
         }
+        // Teleport ağı xSROMap'in NPCs ve TPs verilerinden kurulur.
+        // Yürüyüş ağı ise yalnızca NavMesh walk kenarlarından gelir.
+        externalTeleportLinks() {
+            const links = new Map(), snapped = new Map();
+            const snap = point => {
+                if (!point || !Number.isFinite(Number(point.region))) return null;
+                const key = [point.x, point.y, point.z || 0, point.region].join("|");
+                if (snapped.has(key)) return snapped.get(key);
+                try {
+                    const cell = this.nearest({ x: Number(point.x), y: Number(point.y), z: Number(point.z || 0), region: Number(point.region) });
+                    const result = { cell, X: cell._snapPoint.X, Y: cell._snapPoint.Y, Height: cell.Height, Region: cell.Region };
+                    snapped.set(key, result);
+                    return result;
+                } catch (_) {
+                    snapped.set(key, null);
+                    return null;
+                }
+            };
+            const add = (source, destination) => {
+                if (!source || !destination || !Array.isArray(source.teleport)) return;
+                for (const target of source.teleport) {
+                    const from = snap(source), to = snap(target);
+                    if (!from || !to || from.cell.id === to.cell.id) continue;
+                    if (!links.has(from.cell.id)) links.set(from.cell.id, []);
+                    const list = links.get(from.cell.id);
+                    if (list.some(item => item.id === to.cell.id && item.edge.npc === source.name && item.edge.dest === target.name)) continue;
+                    list.push({ id: to.cell.id, edge: { type: "teleport", npc: source.name || null, dest: target.name || null } });
+                }
+            };
+            // NPC gemileri/taşıyıcıları ve haritadaki sabit teleportlar.
+            for (const npc of (global.NPCs || [])) add(npc, npc);
+            for (const tp of (global.TPs || [])) add(tp, tp);
+            return links;
+        }
         // Rota doğrudan NavMesh hücre bağlantılarından çıkarılır.
         // Oyun verisindeki teleport kenarları zaten gerçek giriş/çıkış noktalarını belirtir;
         // ayrıca 1 birimlik dünya ızgarasında yüzbinlerce ara durum aramayız.
@@ -245,56 +279,18 @@
                 if (!incoming.has(edge.to)) incoming.set(edge.to, []);
                 incoming.get(edge.to).push(id);
             }
-            // Teleport kenarları kapı düğümlerini birbirine bağlar; kapıların
-            // yanındaki yürünebilir hücreler ayrı düğümler olduğundan doğrudan
-            // graph komşuluğu yeterli değildir. Mevcut portal eşlemesini kullan.
-            const portalLinks = new Map();
-            for (const portal of this.portals()) {
-                const fromId = portal.a.cell.id, toId = portal.b.cell.id;
-                if (!portalLinks.has(fromId)) portalLinks.set(fromId, []);
-                portalLinks.get(fromId).push({
-                    id: toId,
-                    edge: {
-                        type: "teleport",
-                        npc: portal.edge.npc || null,
-                        dest: portal.edge.dest ?? null,
-                        line: portal.edge.line || []
-                    },
-                    portal
-                });
-            }
+            // Harita verisindeki gerçek teleport çiftlerini NavMesh yürüyüş hücrelerine bağla.
+            const teleportLinks = this.externalTeleportLinks();
             const neighbors = id => {
                 const result = [];
                 for (const edge of this.edges.get(id) || [])
                     if (edge.type === "walk") result.push({ id: edge.to, edge });
                 for (const from of incoming.get(id) || [])
                     result.push({ id: from, edge: { type: "walk" }, reverse: true });
-                result.push(...(portalLinks.get(id) || []));
+                result.push(...(teleportLinks.get(id) || []));
                 return result;
             };
             const center = node => ({ X: node.X, Y: node.Y, Height: node.Height });
-            const a = this.world(startCoord), b = this.world(endCoord);
-            const vx = b.X - a.X, vy = b.Y - a.Y;
-            const lineLength2 = vx * vx + vy * vy;
-            const lineLength = Math.sqrt(lineLength2);
-            const corridor = Math.max(192, Math.min(320, lineLength * 0.12));
-            const projection = point => {
-                const dx = point.X - a.X, dy = point.Y - a.Y;
-                const t = lineLength2 > 0 ? (dx * vx + dy * vy) / lineLength2 : 0;
-                return { t, side: Math.abs(dx * vy - dy * vx) / Math.max(lineLength, 1) };
-            };
-            const teleportCost = (portal, fromNode, toNode) => {
-                if (!portal) return Infinity;
-                if (Number(fromNode.Region) > 32767 || Number(toNode.Region) > 32767) return 300;
-                const entry = projection(portal.a), exit = projection(portal.b);
-                // Koridor dışındaki alakasız teleportları ele; kapı komşu
-                // hücreleri nedeniyle küçük koordinat farklarına tolerans tanı.
-                if (entry.t < -0.15 || entry.t > 1.2 ||
-                    exit.t <= entry.t + 0.005 ||
-                    entry.side > corridor * 2 || exit.side > corridor * 2.5)
-                    return Infinity;
-                return 35 + (entry.side + exit.side) * 0.2;
-            };
             const queue = new MinHeap(), costs = new Map([[from.cell.id, 0]]), previous = new Map();
             queue.push({ id: from.cell.id, cost: 0 });
             let examined = 0, found = false;
@@ -308,10 +304,8 @@
                 for (const item of neighbors(current.id)) {
                     const next = this.nodes.get(item.id);
                     if (!next) continue;
-                    const stepCost = item.edge.type === "teleport"
-                        ? teleportCost(item.portal, node, next)
-                        : distance(center(node), center(next));
-                    if (!Number.isFinite(stepCost)) continue;
+                    // Teleport maliyeti sabit; hangi kapıya yürüneceğini NavMesh mesafesi belirler.
+                    const stepCost = item.edge.type === "teleport" ? 35 : distance(center(node), center(next));
                     const nextCost = current.cost + stepCost;
                     if (nextCost >= (costs.get(item.id) ?? Infinity)) continue;
                     costs.set(item.id, nextCost);
