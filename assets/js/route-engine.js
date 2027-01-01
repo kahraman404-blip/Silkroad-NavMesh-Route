@@ -241,46 +241,59 @@
             const from = place(startCoord), to = place(endCoord);
             const incoming = new Map();
             for (const [id, list] of this.edges) for (const edge of list) {
+                if (edge.type !== "walk") continue;
                 if (!incoming.has(edge.to)) incoming.set(edge.to, []);
-                incoming.get(edge.to).push({ from: id, edge });
+                incoming.get(edge.to).push(id);
+            }
+            // Teleport kenarları kapı düğümlerini birbirine bağlar; kapıların
+            // yanındaki yürünebilir hücreler ayrı düğümler olduğundan doğrudan
+            // graph komşuluğu yeterli değildir. Mevcut portal eşlemesini kullan.
+            const portalLinks = new Map();
+            for (const portal of this.portals()) {
+                const fromId = portal.a.cell.id, toId = portal.b.cell.id;
+                if (!portalLinks.has(fromId)) portalLinks.set(fromId, []);
+                portalLinks.get(fromId).push({
+                    id: toId,
+                    edge: {
+                        type: "teleport",
+                        npc: portal.edge.npc || null,
+                        dest: portal.edge.dest ?? null,
+                        line: portal.edge.line || []
+                    },
+                    portal
+                });
             }
             const neighbors = id => {
                 const result = [];
-                for (const edge of this.edges.get(id) || []) {
-                    if (edge.type === "walk" || edge.type === "teleport")
-                        result.push({ id: edge.to, edge });
-                }
-                for (const item of incoming.get(id) || [])
-                    result.push({ id: item.from, edge: item.edge, reverse: true });
+                for (const edge of this.edges.get(id) || [])
+                    if (edge.type === "walk") result.push({ id: edge.to, edge });
+                for (const from of incoming.get(id) || [])
+                    result.push({ id: from, edge: { type: "walk" }, reverse: true });
+                result.push(...(portalLinks.get(id) || []));
                 return result;
             };
             const center = node => ({ X: node.X, Y: node.Y, Height: node.Height });
-            // Normal dünya bölgelerinde teleportları yalnızca başlangıç-hedef
-            // koridorunda ve hedef yönünde ilerleme sağlıyorsa kullan.
-            // Dungeon katmanlarında koordinatlar ortak dünya düzleminde değildir;
-            // bu geçişleri NavMesh'in gerçek bağlantısına bırak.
             const a = this.world(startCoord), b = this.world(endCoord);
             const vx = b.X - a.X, vy = b.Y - a.Y;
             const lineLength2 = vx * vx + vy * vy;
             const lineLength = Math.sqrt(lineLength2);
             const corridor = Math.max(192, Math.min(320, lineLength * 0.12));
-            const projection = node => {
-                const dx = node.X - a.X, dy = node.Y - a.Y;
+            const projection = point => {
+                const dx = point.X - a.X, dy = point.Y - a.Y;
                 const t = lineLength2 > 0 ? (dx * vx + dy * vy) / lineLength2 : 0;
                 return { t, side: Math.abs(dx * vy - dy * vx) / Math.max(lineLength, 1) };
             };
-            const normalWorldNode = node => Number(node.Region) <= 32767;
-            const teleportCost = (node, next, reverse) => {
-                if (!normalWorldNode(node) || !normalWorldNode(next)) return 300;
-                const entry = projection(reverse ? next : node);
-                const exit = projection(reverse ? node : next);
-                // Yanlış yönde giden veya hedef doğrultusundan kopuk teleportları ele.
-                if (entry.t < -0.08 || entry.t > 1.08 ||
-                    exit.t <= entry.t + 0.015 ||
-                    entry.side > corridor || exit.side > corridor * 1.5)
+            const teleportCost = (portal, fromNode, toNode) => {
+                if (!portal) return Infinity;
+                if (Number(fromNode.Region) > 32767 || Number(toNode.Region) > 32767) return 300;
+                const entry = projection(portal.a), exit = projection(portal.b);
+                // Koridor dışındaki alakasız teleportları ele; kapı komşu
+                // hücreleri nedeniyle küçük koordinat farklarına tolerans tanı.
+                if (entry.t < -0.15 || entry.t > 1.2 ||
+                    exit.t <= entry.t + 0.005 ||
+                    entry.side > corridor * 2 || exit.side > corridor * 2.5)
                     return Infinity;
-                const detour = entry.side + exit.side;
-                return 35 + detour * 0.35;
+                return 35 + (entry.side + exit.side) * 0.2;
             };
             const queue = new MinHeap(), costs = new Map([[from.cell.id, 0]]), previous = new Map();
             queue.push({ id: from.cell.id, cost: 0 });
@@ -296,7 +309,7 @@
                     const next = this.nodes.get(item.id);
                     if (!next) continue;
                     const stepCost = item.edge.type === "teleport"
-                        ? teleportCost(node, next, item.reverse)
+                        ? teleportCost(item.portal, node, next)
                         : distance(center(node), center(next));
                     if (!Number.isFinite(stepCost)) continue;
                     const nextCost = current.cost + stepCost;
