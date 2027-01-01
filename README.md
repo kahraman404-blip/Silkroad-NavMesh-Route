@@ -17,7 +17,7 @@ xSROMap üzerinde NavMesh Retici v2 verisiyle gerçek yürünebilir rota hesapla
 - `assets/js/route-planner.js`: rota arayüzü ve Media.pk2 JSON yükleyicisi.
 - Media.pk2 JSON kaynağı: `kahraman404-blip/navmesh-retici/MediaData/Json` (`npcpositions.json`, `teleports.json`, `teleportlinks.json`, `teleportbuildings.json`).
 
-Açık dünya ve dungeon koordinatları ayrı dönüştürülür. NavMesh ve Media.pk2 teleport bağlantıları kendi yönlerinde korunur. Media.pk2 bağlantıları `group + id` üzerinden eşleştirilir; teleport noktası isimleri teleportbuilding nesne koduyla çözülmüş JSON alanlarından alınır. Teleport geçişlerinde sahte düz çizgi çizilmez; rota bölge ve katman sınırlarında ayrılır.
+Açık dünya ve dungeon koordinatları ayrı dönüştürülür. NavMesh ve Media.pk2 teleport bağlantıları kendi yönlerinde korunur. Media.pk2 bağlantıları `group + id` üzerinden eşleştirilir; teleport noktası isimleri teleportbuilding nesne koduyla çözülmüş JSON alanlarından alınır. NPC konumları `npcpos` kayıt ID'siyle indekslenir; kaynak tabloda isim alanı olmadığı için bu ID'ler TextData_Object ID'si gibi kullanılmaz. Teleport geçişlerinde sahte düz çizgi çizilmez; rota bölge ve katman sınırlarında ayrılır.
 
 Orijinal harita görselleri/minimap dosyaları değiştirilmedi; xSROMap alt modülü olarak tutulur. NavMesh JSON verisi oyunun Data.pk2 ve Media.pk2 dosyalarından yerel olarak üretilmelidir.
 
