@@ -268,6 +268,12 @@
         externalTeleportLinks() {
             if (this.mediaData) {
                 const links = new Map(), snapped = new Map();
+                const cityNames = new Set([
+                    "hotan", "donwhang", "jangan", "samarkand", "constantinople",
+                    "alexandria", "alexandria north", "alexandria south",
+                    "alexandria (north)", "alexandria (south)"
+                ]);
+                const isCity = name => cityNames.has(String(name || "").trim().toLowerCase());
                 // Kapıların gerçek kimliği isim değil group + id'dir.
                 // Aynı isimli veya aynı koordinattaki kapılar ayrı kayıt olarak tutulur.
                 const pointsById = new Map();
@@ -342,6 +348,32 @@
                         }
                     });
                     stats.connected++;
+
+                    // Şehir bağlantıları iki yönde kullanılabilir. NPC/dungeon
+                    // teleportları ise teleportlinks.json içindeki yönü korur.
+                    if (isCity(target.resolvedName)) {
+                        if (!links.has(to.cell.id)) links.set(to.cell.id, []);
+                        const reverseList = links.get(to.cell.id);
+                        if (!reverseList.some(item =>
+                            item.id === from.cell.id &&
+                            item.edge.sourceTeleportId === target.id &&
+                            item.edge.targetTeleportId === source.id &&
+                            item.edge.group === link.group)) {
+                            reverseList.push({
+                                id: from.cell.id,
+                                edge: {
+                                    type: "teleport",
+                                    npc: target.resolvedName,
+                                    dest: source.resolvedName,
+                                    sourceTeleportId: target.id,
+                                    targetTeleportId: source.id,
+                                    group: link.group,
+                                    reverse: true
+                                }
+                            });
+                            stats.connected++;
+                        }
+                    }
                 }
                 return links;
             }
