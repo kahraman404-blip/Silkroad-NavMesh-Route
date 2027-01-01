@@ -194,13 +194,12 @@
                 const starts = beside(gate), ends = beside(exit);
                 if (!starts.length || !ends.length) continue;
 
-                // Kapının tüm komşu hücrelerini bağla. Böylece en yakın tek hücre
-                // erişilemez bir ada olsa bile aynı kapının diğer komşusundan
-                // yürüyüş ağına girilebilir.
-                for (const a of starts) for (const b of ends) {
-                    addPortal(a, b, gate, edge);
-                    addPortal(b, a, exit, { ...edge, to: from, reverse: true });
-                }
+                // Öncelik daima kapıya en yakın yürünebilir hücredir.
+                // Uzak komşuları çapraz bağlamak rota grafiğini gereksiz büyütür
+                // ve yakınlık ilkesini bozar.
+                const a = starts[0], b = ends[0];
+                addPortal(a, b, gate, edge);
+                addPortal(b, a, exit, { ...edge, to: from, reverse: true });
             }
             return result;
         }
