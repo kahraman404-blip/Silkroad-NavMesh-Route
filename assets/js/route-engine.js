@@ -270,9 +270,10 @@
                 return { t, side: Math.abs(dx * vy - dy * vx) / Math.max(lineLength, 1) };
             };
             const normalWorldNode = node => Number(node.Region) <= 32767;
-            const teleportCost = (node, next) => {
+            const teleportCost = (node, next, reverse) => {
                 if (!normalWorldNode(node) || !normalWorldNode(next)) return 300;
-                const entry = projection(node), exit = projection(next);
+                const entry = projection(reverse ? next : node);
+                const exit = projection(reverse ? node : next);
                 // Yanlış yönde giden veya hedef doğrultusundan kopuk teleportları ele.
                 if (entry.t < -0.08 || entry.t > 1.08 ||
                     exit.t <= entry.t + 0.015 ||
@@ -295,7 +296,7 @@
                     const next = this.nodes.get(item.id);
                     if (!next) continue;
                     const stepCost = item.edge.type === "teleport"
-                        ? teleportCost(node, next)
+                        ? teleportCost(node, next, item.reverse)
                         : distance(center(node), center(next));
                     if (!Number.isFinite(stepCost)) continue;
                     const nextCost = current.cost + stepCost;
