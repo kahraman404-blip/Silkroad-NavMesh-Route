@@ -119,8 +119,10 @@
             : "Seçilmedi";
     }
 
-    function calculate() {
+    async function calculate() {
         try {
+            status("Media.pk2 teleport verileri hazırlanıyor...");
+            if (window.MediaNavDataReady) await window.MediaNavDataReady;
             status("NavMesh graph üzerinde en düşük maliyetli rota aranıyor...");
             const route = graph.findPath(start, end, count =>
                 status("Rota aranıyor: " + count.toLocaleString("tr-TR") + " düğüm incelendi...")
