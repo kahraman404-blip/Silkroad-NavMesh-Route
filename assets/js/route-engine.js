@@ -265,42 +265,38 @@
         externalTeleportLinks() {
             if (this.mediaData) {
                 const links = new Map(), snapped = new Map();
-                const points = new Map();
+                const pointsByName = new Map();
                 const stats = this.mediaTeleportStats = {
                     sourceLinks: this.mediaData.teleportlinks.length,
                     validPoints: 0, invalidPlaceholderPoints: 0,
-                    snapFailed: 0, sameCell: 0, connected: 0
+                    snapFailed: 0, sameCell: 0, connected: 0, unresolvedNames: 0
                 };
+                const normalizeName = value => String(value || "").trim().toUpperCase();
                 for (const point of this.mediaData.teleports) {
-                    const key = Number(point.group) + ":" + Number(point.id);
                     const building = this.teleportBuildings.get(Number(point.objectId));
-                    const resolved = {
-                        ...point,
-                        resolvedName: point.name || (building && (building.objectName || building.name)) ||
-                            point.code || point.objectCode || null
-                    };
+                    const name = point.name || (building && (building.objectName || building.name)) ||
+                        point.code || point.objectCode || null;
+                    const resolved = { ...point, resolvedName: name };
                     const region = Number(point.region) & 65535;
                     const x = Number(point.x), y = Number(point.y || 0), z = Number(point.z);
                     if (!Number.isFinite(Number(point.region)) ||
                         !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
-                    // Dungeon/instance verilerindeki (0,0,0) koordinatlar gerçek kapı değil,
-                    // Media.pk2 içindeki boş yer tutuculardır; bunları NavMesh'e yapıştırma.
                     if (region > 32767 && Math.abs(x) < 0.001 &&
                         Math.abs(y) < 0.001 && Math.abs(z) < 0.001) {
                         stats.invalidPlaceholderPoints++;
                         continue;
                     }
-                    points.set(key, resolved);
+                    const key = normalizeName(name);
+                    if (!key) continue;
+                    if (!pointsByName.has(key)) pointsByName.set(key, []);
+                    pointsByName.get(key).push(resolved);
                     stats.validPoints++;
                 }
                 const snap = point => {
                     const key = [point.x, point.y, point.z || 0, Number(point.region) & 65535].join("|");
                     if (snapped.has(key)) return snapped.get(key);
                     try {
-                        // Teleport kapıları küçük/ayrık NavMesh adalarında bulunabilir.
-                        // Genel nokta seçimindeki isIsland filtresi bu gerçek kapıları eliyordu.
-                        // Media.pk2 ekseni: X yatay, Y yükseklik, Z harita düzlemidir.
-                        // nearest() ise standart oyun koordinatı X/Y düzlem + Z yükseklik bekler.
+                        // Media.pk2: X/Z harita düzlemi, Y yükseklik.
                         const cell = this.nearest({
                             x: Number(point.x), y: Number(point.z || 0),
                             z: Number(point.y || 0), region: Number(point.region) & 65535
@@ -317,28 +313,44 @@
                         return null;
                     }
                 };
+                const addNamedLink = (sourceName, targetName, group) => {
+                    const sourceKey = normalizeName(sourceName), targetKey = normalizeName(targetName);
+                    const sources = pointsByName.get(sourceKey) || [];
+                    const targets = pointsByName.get(targetKey) || [];
+                    if (!sources.length || !targets.length) { stats.unresolvedNames++; return; }
+                    for (const source of sources) for (const target of targets) {
+                        const from = snap(source), to = snap(target);
+                        if (!from || !to) continue;
+                        if (from.cell.id === to.cell.id) { stats.sameCell++; continue; }
+                        if (!links.has(from.cell.id)) links.set(from.cell.id, []);
+                        const list = links.get(from.cell.id);
+                        if (list.some(item => item.id === to.cell.id)) continue;
+                        list.push({
+                            id: to.cell.id,
+                            edge: {
+                                type: "teleport",
+                                npc: source.resolvedName,
+                                dest: target.resolvedName,
+                                sourceTeleportId: source.id,
+                                targetTeleportId: target.id,
+                                group
+                            }
+                        });
+                        stats.connected++;
+                    }
+                };
+                // Eski B2 mantığı: isimle tanımlanan her geçişi yönlü bir kapı bağlantısı olarak kur.
+                // Teleportlink tablosu hangi kapının hangi kapıya gittiğini ID ile söyler;
+                // biz hedefleri yeni JSON'daki kapı adlarıyla çözüp rota grafiğine isim üzerinden ekliyoruz.
                 for (const link of this.mediaData.teleportlinks) {
-                    const source = points.get(Number(link.group) + ":" + Number(link.sourceId));
-                    const target = points.get(Number(link.group) + ":" + Number(link.targetId));
-                    if (!source || !target) continue;
-                    const from = snap(source), to = snap(target);
-                    if (!from || !to) continue;
-                    if (from.cell.id === to.cell.id) { stats.sameCell++; continue; }
-                    if (!links.has(from.cell.id)) links.set(from.cell.id, []);
-                    const list = links.get(from.cell.id);
-                    if (list.some(item => item.id === to.cell.id)) continue;
-                    list.push({
-                        id: to.cell.id,
-                        edge: {
-                            type: "teleport",
-                            npc: source.resolvedName,
-                            dest: target.resolvedName,
-                            sourceTeleportId: source.id,
-                            targetTeleportId: target.id,
-                            group: link.group
-                        }
-                    });
-                    stats.connected++;
+                    const source = this.mediaData.teleports.find(p =>
+                        Number(p.group) === Number(link.group) && Number(p.id) === Number(link.sourceId));
+                    const target = this.mediaData.teleports.find(p =>
+                        Number(p.group) === Number(link.group) && Number(p.id) === Number(link.targetId));
+                    if (!source || !target) { stats.unresolvedNames++; continue; }
+                    const sourceName = source.name || source.code || source.objectCode;
+                    const targetName = target.name || target.code || target.objectCode;
+                    addNamedLink(sourceName, targetName, link.group);
                 }
                 return links;
             }
@@ -352,9 +364,6 @@
             const snap = point => {
                 if (!point || !Number.isFinite(Number(point.region))) return null;
                 const region = Number(point.region) & 65535;
-                // xSROMap bazı Qin-Shi kat geçişlerini (0,0,0) placeholder olarak
-                // yayımlıyor. Bu koordinatları en yakın hücreye oturtmak yanlış
-                // kapılara ışınlanma bağlantısı kurabilir; bunları atla.
                 if (region > 32767 && Math.abs(Number(point.x) || 0) < 0.001 &&
                     Math.abs(Number(point.y) || 0) < 0.001 && Math.abs(Number(point.z) || 0) < 0.001) return null;
                 const key = [point.x, point.y, point.z || 0, region].join("|");
@@ -385,14 +394,10 @@
                     const from = snap(source), to = snap(target);
                     if (!from || !to) continue;
                     addLink(from, to, source.name, target.name, false);
-                    // Şehir kapılarındaki tek yönlü kayıtları karşı yönde de ekle.
-                    // NPC/dungeon ve kale teleportlarını genel olarak tersine çevirmiyoruz.
                     if (allowCityReverse && isCity(target.name))
                         addLink(to, from, target.name, source.name, true);
                 }
             };
-            // Öncelik Media.pk2'den üretilen güncel teleportdata + teleportlink
-            // kayıtlarında. Eski xSROMap listesi yalnızca veri yüklenemezse yedektir.
             const mediaPoints = global.MediaNavData && global.MediaNavData.teleportNPCs;
             if (Array.isArray(mediaPoints) && mediaPoints.length) {
                 for (const point of mediaPoints) add(point, false);
