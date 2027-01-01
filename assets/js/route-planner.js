@@ -96,13 +96,22 @@
     }
 
     function showGraph(result, source) {
-        // NavMesh yalnızca rota motorunun belleğinde tutulur; harita katmanına çizilmez.
+        const toggle = $("navmesh-visible");
+        const visible = !toggle || toggle.checked;
+        if (window.xSROMap && typeof xSROMap.SetNavMeshGeometry === "function")
+            xSROMap.SetNavMeshGeometry(Array.from(graph.nodes.values()), visible);
         status(
             result.regions.toLocaleString("tr-TR") + " bölge · " +
             result.nodes.toLocaleString("tr-TR") + " düğüm · " +
             result.edges.toLocaleString("tr-TR") + " bağlantı yüklendi. " + source
         );
     }
+
+    const navmeshToggle = $("navmesh-visible");
+    if (navmeshToggle) navmeshToggle.addEventListener("change", () => {
+        if (graph.loaded && window.xSROMap && typeof xSROMap.SetNavMeshGeometry === "function")
+            xSROMap.SetNavMeshGeometry(Array.from(graph.nodes.values()), navmeshToggle.checked);
+    });
 
     async function loadGraph(files, source) {
         const result = await graph.loadFiles(files, (current, total, region) => {
