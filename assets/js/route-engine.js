@@ -242,8 +242,11 @@
             };
             const from = place(startCoord), to = place(endCoord), portals = this.portals(), banned = new Set();
             // Bir yürüme parçası çıkmazsa onu eleyip başka kapı dene.
-            let lastWalkError = null;
-            for (let attempt = 0; attempt < 6; attempt++) {
+            let lastWalkError = null, lastFailedLeg = null;
+            // Birkaç hatalı yürüyüş kolu varsa altı deneme yetmez. Deneme sayısını
+            // mevcut teleport ağına göre artır ama sınırsız aramaya da izin verme.
+            const maxAttempts = Math.min(32, Math.max(6, portals.length));
+            for (let attempt = 0; attempt < maxAttempts; attempt++) {
                 const legs = this.plan(from, to, portals, banned);
                 if (!legs) {
                     const area = this.areas();
@@ -278,7 +281,7 @@
                         continue;
                     }
                     try { last = this.walkPath(coordOf(leg.from), coordOf(leg.to), progress, leg.from.cell, leg.to.cell); }
-                    catch (error) { lastWalkError = error; failed = leg; break; }
+                    catch (error) { lastWalkError = error; failed = leg; lastFailedLeg = leg; break; }
                     examined += last.examined; cost += last.cost;
                     points.push(...(points.length ? last.points.slice(1) : last.points));
                 }
@@ -288,8 +291,13 @@
                 };
                 banned.add(failed.from.cell.id + ">" + failed.to.cell.id);
             }
+            const failedInfo = lastFailedLeg
+                ? " Son başarısız yürüyüş: " + lastFailedLeg.from.cell.id + " (Bölge " + lastFailedLeg.from.cell.Region + ") -> " +
+                    lastFailedLeg.to.cell.id + " (Bölge " + lastFailedLeg.to.cell.Region + ")."
+                : "";
             throw new Error("Yürüyerek veya ışınlanarak bir yol bulunamadı. Kullanılabilir teleport: " + portals.length +
-                (lastWalkError ? ". Son yürüme hatası: " + lastWalkError.message : "."));
+                ". Denenen alternatif: " + maxAttempts + "." + failedInfo +
+                (lastWalkError ? " Son yürüme hatası: " + lastWalkError.message : "."));
         }
         // Izgara üzerinde A*: her adım yürünebilir hücrenin içinde kalmalı ve duvar çizgisini kesmemeli.
         // Hücre kimliği de durumda tutulur; böylece köprü ile altındaki zemin karışmaz.
