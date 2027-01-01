@@ -241,7 +241,6 @@
             const from = place(startCoord), to = place(endCoord);
             const incoming = new Map();
             for (const [id, list] of this.edges) for (const edge of list) {
-                if (edge.type !== "walk") continue;
                 if (!incoming.has(edge.to)) incoming.set(edge.to, []);
                 incoming.get(edge.to).push({ from: id, edge });
             }
@@ -300,9 +299,6 @@
             }];
             for (const item of chain) {
                 const node = this.nodes.get(item.id);
-                const edge = item.reverse
-                    ? { ...item.edge, from: item.id, to: item.id === item.edge.to ? item.id : item.id, reverse: true }
-                    : item.edge;
                 points.push({
                     coord: this.gamePoint(node, node.Region, node.Height),
                     edge: { type: item.edge.type, npc: item.edge.npc || null, dest: item.edge.dest ?? null },
