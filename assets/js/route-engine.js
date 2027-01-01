@@ -299,9 +299,11 @@
                     try {
                         // Teleport kapıları küçük/ayrık NavMesh adalarında bulunabilir.
                         // Genel nokta seçimindeki isIsland filtresi bu gerçek kapıları eliyordu.
+                        // Media.pk2 ekseni: X yatay, Y yükseklik, Z harita düzlemidir.
+                        // nearest() ise standart oyun koordinatı X/Y düzlem + Z yükseklik bekler.
                         const cell = this.nearest({
-                            x: Number(point.x), y: Number(point.y || 0),
-                            z: Number(point.z || 0), region: Number(point.region) & 65535
+                            x: Number(point.x), y: Number(point.z || 0),
+                            z: Number(point.y || 0), region: Number(point.region) & 65535
                         }, { allowIslands: true, maxDistance: 60 });
                         const result = {
                             cell, X: cell._snapPoint.X, Y: cell._snapPoint.Y,
