@@ -163,18 +163,19 @@
                     if (edge.type === "walk") ids.add(edge.to);
                 for (const id of incoming.get(gate.id) || []) ids.add(id);
 
-                let best = null, bestDistance = Infinity;
+                // Bir teleport kapısının birden fazla yürünebilir hücre komşusu
+                // olabilir. Yalnızca en yakını seçmek, o hücre küçük/ayrık bir
+                // parçadaysa tüm teleport bağlantısını koparabiliyor.
+                const cells = [];
                 for (const id of ids) {
                     const cell = this.nodes.get(id);
                     if (!cell || !Array.isArray(cell.Vertices) || cell.Vertices.length < 3) continue;
                     const p = this.closestPointOnNode(gate, cell);
                     const d = Math.hypot(gate.X - p.X, gate.Y - p.Y);
-                    if (d < bestDistance) {
-                        bestDistance = d;
-                        best = { cell, X: p.X, Y: p.Y, Height: cell.Height, Region: cell.Region };
-                    }
+                    cells.push({ cell, X: p.X, Y: p.Y, Height: cell.Height, Region: cell.Region, distance: d });
                 }
-                return best;
+                cells.sort((a, b) => a.distance - b.distance);
+                return cells;
             };
             const result = [];
             const added = new Set();
@@ -189,14 +190,17 @@
             for (const [from, list] of this.edges) for (const edge of list) {
                 if (edge.type !== "teleport") continue;
                 const gate = this.nodes.get(from), exit = this.nodes.get(edge.to);
-                const a = gate && beside(gate), b = exit && beside(exit);
-                if (!a || !b) continue;
+                if (!gate || !exit) continue;
+                const starts = beside(gate), ends = beside(exit);
+                if (!starts.length || !ends.length) continue;
 
-                // NavMesh verilerinde teleport bağlantısı bazen yalnızca tek yönde
-                // kaydediliyor. Oyundaki kapı iki yönlü kullanılabildiğinden rota
-                // grafiğine iki yönü de ekle; aynı bağlantı varsa tekrar ekleme.
-                addPortal(a, b, gate, edge);
-                addPortal(b, a, exit, { ...edge, to: from, reverse: true });
+                // Kapının tüm komşu hücrelerini bağla. Böylece en yakın tek hücre
+                // erişilemez bir ada olsa bile aynı kapının diğer komşusundan
+                // yürüyüş ağına girilebilir.
+                for (const a of starts) for (const b of ends) {
+                    addPortal(a, b, gate, edge);
+                    addPortal(b, a, exit, { ...edge, to: from, reverse: true });
+                }
             }
             return result;
         }
