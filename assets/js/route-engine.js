@@ -229,75 +229,94 @@
             }
             return null;
         }
+        // Rota doğrudan NavMesh hücre bağlantılarından çıkarılır.
+        // Oyun verisindeki teleport kenarları zaten gerçek giriş/çıkış noktalarını belirtir;
+        // ayrıca 1 birimlik dünya ızgarasında yüzbinlerce ara durum aramayız.
         findPath(startCoord, endCoord, progress) {
             if (!this.loaded) throw new Error("Önce NavMesh klasörünü yükleyin.");
             const place = coord => {
                 const cell = this.nearest(coord), p = cell._snapPoint;
                 return { cell, X: p.X, Y: p.Y, Height: cell.Height, Region: cell.Region, coord };
             };
-            const coordOf = p => {
-                if (p.coord) return p.coord;
-                const [x, y, z, region] = this.gamePoint(p, p.Region, p.Height);
-                return { x, y, z, region };
-            };
-            const from = place(startCoord), to = place(endCoord), portals = this.portals(), banned = new Set();
-            // Bir yürüme parçası çıkmazsa onu eleyip başka kapı dene.
-            let lastWalkError = null, lastFailedLeg = null;
-            // Birkaç hatalı yürüyüş kolu varsa altı deneme yetmez. Deneme sayısını
-            // mevcut teleport ağına göre artır ama sınırsız aramaya da izin verme.
-            const maxAttempts = Math.min(32, Math.max(6, portals.length));
-            for (let attempt = 0; attempt < maxAttempts; attempt++) {
-                const legs = this.plan(from, to, portals, banned);
-                if (!legs) {
-                    const area = this.areas();
-                    const startArea = area(from.cell.id), goalArea = area(to.cell.id);
-                    const portalStarts = portals.filter(p => area(p.a.cell.id) === startArea).length;
-                    const portalEnds = portals.filter(p => area(p.b.cell.id) === goalArea).length;
-                    const links = new Map();
-                    for (const p of portals) {
-                        const a = area(p.a.cell.id), b = area(p.b.cell.id);
-                        if (!links.has(a)) links.set(a, new Set());
-                        links.get(a).add(b);
-                    }
-                    const reached = new Set([startArea]), pending = [startArea];
-                    while (pending.length) {
-                        const current = pending.shift();
-                        for (const next of links.get(current) || [])
-                            if (!reached.has(next)) { reached.add(next); pending.push(next); }
-                    }
-                    throw new Error("Bağlantılı rota bulunamadı. Teleport: " + portals.length +
-                        " | Başlangıç alanı: " + startArea +
-                        " | Hedef alanı: " + goalArea +
-                        " | Başlangıçtan çıkan kapı: " + portalStarts +
-                        " | Hedefe inen kapı: " + portalEnds +
-                        " | Teleport ile erişilen alan: " + reached.size +
-                        " | Hedef erişilebilir: " + (reached.has(goalArea) ? "evet" : "hayır") + ".");
-                }
-                const points = []; let examined = 0, cost = 0, last = null, failed = null;
-                for (const leg of legs) {
-                    if (leg.portal) {
-                        cost += 120; const b = leg.portal.b;
-                        points.push({ coord: this.gamePoint(b, b.Region, b.Height), edge: leg.portal.edge, kind: b.cell.Kind });
-                        continue;
-                    }
-                    try { last = this.walkPath(coordOf(leg.from), coordOf(leg.to), progress, leg.from.cell, leg.to.cell); }
-                    catch (error) { lastWalkError = error; failed = leg; lastFailedLeg = leg; break; }
-                    examined += last.examined; cost += last.cost;
-                    points.push(...(points.length ? last.points.slice(1) : last.points));
-                }
-                if (!failed) return {
-                    points, examined, cost, startNode: from.cell.id, goalNode: to.cell.id,
-                    snapStart: distance(this.world(startCoord), from), snapEnd: distance(this.world(endCoord), to)
-                };
-                banned.add(failed.from.cell.id + ">" + failed.to.cell.id);
+            const from = place(startCoord), to = place(endCoord);
+            const incoming = new Map();
+            for (const [id, list] of this.edges) for (const edge of list) {
+                if (edge.type !== "walk") continue;
+                if (!incoming.has(edge.to)) incoming.set(edge.to, []);
+                incoming.get(edge.to).push({ from: id, edge });
             }
-            const failedInfo = lastFailedLeg
-                ? " Son başarısız yürüyüş: " + lastFailedLeg.from.cell.id + " (Bölge " + lastFailedLeg.from.cell.Region + ") -> " +
-                    lastFailedLeg.to.cell.id + " (Bölge " + lastFailedLeg.to.cell.Region + ")."
-                : "";
-            throw new Error("Yürüyerek veya ışınlanarak bir yol bulunamadı. Kullanılabilir teleport: " + portals.length +
-                ". Denenen alternatif: " + maxAttempts + "." + failedInfo +
-                (lastWalkError ? " Son yürüme hatası: " + lastWalkError.message : "."));
+            const neighbors = id => {
+                const result = [];
+                for (const edge of this.edges.get(id) || []) {
+                    if (edge.type === "walk" || edge.type === "teleport")
+                        result.push({ id: edge.to, edge });
+                }
+                for (const item of incoming.get(id) || [])
+                    result.push({ id: item.from, edge: item.edge, reverse: true });
+                return result;
+            };
+            const center = node => ({ X: node.X, Y: node.Y, Height: node.Height });
+            const queue = new MinHeap(), costs = new Map([[from.cell.id, 0]]), previous = new Map();
+            queue.push({ id: from.cell.id, cost: 0 });
+            let examined = 0, found = false;
+            while (queue.size) {
+                const current = queue.pop();
+                if (current.cost !== costs.get(current.id)) continue;
+                if (current.id === to.cell.id) { found = true; break; }
+                examined++;
+                if (examined % 10000 === 0 && progress) progress(examined);
+                const node = this.nodes.get(current.id);
+                for (const item of neighbors(current.id)) {
+                    const next = this.nodes.get(item.id);
+                    if (!next) continue;
+                    // Yürüme maliyeti gerçek hücre merkezleri arası mesafedir.
+                    // Teleport sabit ve düşük maliyetlidir; böylece rota üzerindeki
+                    // gerçek ışınlanma bağlantıları yürüyüşe tercih edilir.
+                    const stepCost = item.edge.type === "teleport"
+                        ? 120
+                        : distance(center(node), center(next));
+                    const nextCost = current.cost + stepCost;
+                    if (nextCost >= (costs.get(item.id) ?? Infinity)) continue;
+                    costs.set(item.id, nextCost);
+                    previous.set(item.id, { id: current.id, edge: item.edge, reverse: !!item.reverse });
+                    queue.push({ id: item.id, cost: nextCost });
+                }
+            }
+            if (!found)
+                throw new Error("NavMesh bağlantılarında başlangıçtan hedefe yürüyüş/teleport zinciri bulunamadı. Başlangıç hücresi: " +
+                    from.cell.id + " (Bölge " + from.cell.Region + "), hedef hücresi: " +
+                    to.cell.id + " (Bölge " + to.cell.Region + "). İncelenen bağlantı: " + examined + ".");
+            const chain = [];
+            for (let id = to.cell.id; id !== from.cell.id;) {
+                const step = previous.get(id);
+                if (!step) throw new Error("Rota zinciri geriye doğru oluşturulamadı.");
+                chain.push({ id, ...step });
+                id = step.id;
+            }
+            chain.reverse();
+            const points = [{
+                coord: this.gamePoint(from, from.Region, from.Height),
+                edge: null, kind: from.cell.Kind
+            }];
+            for (const item of chain) {
+                const node = this.nodes.get(item.id);
+                const edge = item.reverse
+                    ? { ...item.edge, from: item.id, to: item.id === item.edge.to ? item.id : item.id, reverse: true }
+                    : item.edge;
+                points.push({
+                    coord: this.gamePoint(node, node.Region, node.Height),
+                    edge: { type: item.edge.type, npc: item.edge.npc || null, dest: item.edge.dest ?? null },
+                    kind: node.Kind
+                });
+            }
+            // Son noktayı hedefin hücre içindeki gerçek eşleşme konumuna taşı.
+            points[points.length - 1].coord = this.gamePoint(to, to.Region, to.Height);
+            return {
+                points, examined, cost: costs.get(to.cell.id),
+                startNode: from.cell.id, goalNode: to.cell.id,
+                snapStart: distance(this.world(startCoord), from),
+                snapEnd: distance(this.world(endCoord), to)
+            };
         }
         // Izgara üzerinde A*: her adım yürünebilir hücrenin içinde kalmalı ve duvar çizgisini kesmemeli.
         // Hücre kimliği de durumda tutulur; böylece köprü ile altındaki zemin karışmaz.
