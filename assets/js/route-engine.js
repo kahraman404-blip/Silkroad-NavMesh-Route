@@ -265,13 +265,15 @@
         externalTeleportLinks() {
             if (this.mediaData) {
                 const links = new Map(), snapped = new Map();
-                const pointsByName = new Map();
+                // Kapıların gerçek kimliği isim değil group + id'dir.
+                // Aynı isimli veya aynı koordinattaki kapılar ayrı kayıt olarak tutulur.
+                const pointsById = new Map();
                 const stats = this.mediaTeleportStats = {
                     sourceLinks: this.mediaData.teleportlinks.length,
                     validPoints: 0, invalidPlaceholderPoints: 0,
                     snapFailed: 0, sameCell: 0, connected: 0, unresolvedNames: 0
                 };
-                const normalizeName = value => String(value || "").trim().toUpperCase();
+                const pointKey = (group, id) => Number(group) + ":" + Number(id);
                 for (const point of this.mediaData.teleports) {
                     const building = this.teleportBuildings.get(Number(point.objectId));
                     const name = point.name || (building && (building.objectName || building.name)) ||
@@ -286,10 +288,7 @@
                         stats.invalidPlaceholderPoints++;
                         continue;
                     }
-                    const key = normalizeName(name);
-                    if (!key) continue;
-                    if (!pointsByName.has(key)) pointsByName.set(key, []);
-                    pointsByName.get(key).push(resolved);
+                    pointsById.set(pointKey(point.group, point.id), resolved);
                     stats.validPoints++;
                 }
                 const snap = point => {
@@ -313,44 +312,33 @@
                         return null;
                     }
                 };
-                const addNamedLink = (sourceName, targetName, group) => {
-                    const sourceKey = normalizeName(sourceName), targetKey = normalizeName(targetName);
-                    const sources = pointsByName.get(sourceKey) || [];
-                    const targets = pointsByName.get(targetKey) || [];
-                    if (!sources.length || !targets.length) { stats.unresolvedNames++; return; }
-                    for (const source of sources) for (const target of targets) {
-                        const from = snap(source), to = snap(target);
-                        if (!from || !to) continue;
-                        if (from.cell.id === to.cell.id) { stats.sameCell++; continue; }
-                        if (!links.has(from.cell.id)) links.set(from.cell.id, []);
-                        const list = links.get(from.cell.id);
-                        if (list.some(item => item.id === to.cell.id)) continue;
-                        list.push({
-                            id: to.cell.id,
-                            edge: {
-                                type: "teleport",
-                                npc: source.resolvedName,
-                                dest: target.resolvedName,
-                                sourceTeleportId: source.id,
-                                targetTeleportId: target.id,
-                                group
-                            }
-                        });
-                        stats.connected++;
-                    }
-                };
-                // Eski B2 mantığı: isimle tanımlanan her geçişi yönlü bir kapı bağlantısı olarak kur.
-                // Teleportlink tablosu hangi kapının hangi kapıya gittiğini ID ile söyler;
-                // biz hedefleri yeni JSON'daki kapı adlarıyla çözüp rota grafiğine isim üzerinden ekliyoruz.
+                const added = new Set();
                 for (const link of this.mediaData.teleportlinks) {
-                    const source = this.mediaData.teleports.find(p =>
-                        Number(p.group) === Number(link.group) && Number(p.id) === Number(link.sourceId));
-                    const target = this.mediaData.teleports.find(p =>
-                        Number(p.group) === Number(link.group) && Number(p.id) === Number(link.targetId));
+                    // teleportlinks.json yönlü ilişkiyi sourceId -> targetId olarak tanımlar.
+                    // İsimler yalnızca ekranda gösterilecek etikettir; eşleştirmede kullanılmaz.
+                    const source = pointsById.get(pointKey(link.group, link.sourceId));
+                    const target = pointsById.get(pointKey(link.group, link.targetId));
                     if (!source || !target) { stats.unresolvedNames++; continue; }
-                    const sourceName = source.name || source.code || source.objectCode;
-                    const targetName = target.name || target.code || target.objectCode;
-                    addNamedLink(sourceName, targetName, link.group);
+                    const from = snap(source), to = snap(target);
+                    if (!from || !to) continue;
+                    if (from.cell.id === to.cell.id) { stats.sameCell++; continue; }
+                    const identity = pointKey(link.group, link.sourceId) + ">" +
+                        pointKey(link.group, link.targetId);
+                    if (added.has(identity)) continue;
+                    added.add(identity);
+                    if (!links.has(from.cell.id)) links.set(from.cell.id, []);
+                    links.get(from.cell.id).push({
+                        id: to.cell.id,
+                        edge: {
+                            type: "teleport",
+                            npc: source.resolvedName,
+                            dest: target.resolvedName,
+                            sourceTeleportId: source.id,
+                            targetTeleportId: target.id,
+                            group: link.group
+                        }
+                    });
+                    stats.connected++;
                 }
                 return links;
             }
