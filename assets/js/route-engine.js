@@ -277,7 +277,7 @@
                         points.push({ coord: this.gamePoint(b, b.Region, b.Height), edge: leg.portal.edge, kind: b.cell.Kind });
                         continue;
                     }
-                    try { last = this.walkPath(coordOf(leg.from), coordOf(leg.to), progress); }
+                    try { last = this.walkPath(coordOf(leg.from), coordOf(leg.to), progress, leg.from.cell, leg.to.cell); }
                     catch (error) { lastWalkError = error; failed = leg; break; }
                     examined += last.examined; cost += last.cost;
                     points.push(...(points.length ? last.points.slice(1) : last.points));
@@ -293,12 +293,15 @@
         }
         // Izgara üzerinde A*: her adım yürünebilir hücrenin içinde kalmalı ve duvar çizgisini kesmemeli.
         // Hücre kimliği de durumda tutulur; böylece köprü ile altındaki zemin karışmaz.
-        walkPath(startCoord, endCoord, progress) {
+        walkPath(startCoord, endCoord, progress, startCell, goalCell) {
             if (!this.loaded) throw new Error("Önce NavMesh klasörünü yükleyin.");
             const STEP = 1.0, CLEARANCE = 0.5, LIMIT = 1500000, KEEP = 4;
-            const start = this.nearest(startCoord), goal = this.nearest(endCoord);
             const selectedStart = this.world(startCoord), selectedEnd = this.world(endCoord);
-            const startPoint = { X: start._snapPoint.X, Y: start._snapPoint.Y }, goalPoint = { X: goal._snapPoint.X, Y: goal._snapPoint.Y };
+            // Planlayıcının seçtiği hücreleri koru; portal koordinatlarını tekrar
+            // global nearest() ile başka bir zemine/katmana yapıştırma.
+            const start = startCell || this.nearest(startCoord), goal = goalCell || this.nearest(endCoord);
+            const startPoint = startCell ? this.closestPointOnNode(selectedStart, startCell) : start._snapPoint;
+            const goalPoint = goalCell ? this.closestPointOnNode(selectedEnd, goalCell) : goal._snapPoint;
             const hasShape = n => n.Vertices && n.Vertices.length >= 3;
             const contains = (n, p) => {
                 const v = n.Vertices; let inside = false;
@@ -324,6 +327,20 @@
                 }
                 return false;
             };
+            // Walk kenarları dosyada tek yönlü yazılmış olabilir. Alan hesabı
+            // bağlantıyı çift yönlü kabul ettiği için A* da iki yönü izlemeli.
+            const walkIncoming = new Map();
+            for (const [from, list] of this.edges) for (const edge of list) {
+                if (edge.type !== "walk") continue;
+                if (!walkIncoming.has(edge.to)) walkIncoming.set(edge.to, []);
+                walkIncoming.get(edge.to).push(from);
+            }
+            const walkNeighbors = id => {
+                const ids = new Set();
+                for (const edge of this.edges.get(id) || []) if (edge.type === "walk") ids.add(edge.to);
+                for (const from of walkIncoming.get(id) || []) ids.add(from);
+                return ids;
+            };
             // p'den q'ya tek adım: q'yu içeren, bağlantılarla ulaşılabilen hücreyi döndürür.
             const step = (node, p, q) => {
                 if (blocked(p, q, node)) return null;
@@ -331,9 +348,9 @@
                 const seen = new Set([node.id]); let layer = [node];
                 for (let depth = 0; depth < 12; depth++) {
                     const next = [];
-                    for (const n of layer) for (const e of this.edges.get(n.id) || []) {
-                        const m = this.nodes.get(e.to);
-                        if (e.type !== "walk" || !m || seen.has(m.id) || !hasShape(m)) continue;
+                    for (const n of layer) for (const id of walkNeighbors(n.id)) {
+                        const m = this.nodes.get(id);
+                        if (!m || seen.has(m.id) || !hasShape(m)) continue;
                         seen.add(m.id); if (blocked(p, q, m)) continue;
                         if (contains(m, q)) return m; next.push(m);
                     }
