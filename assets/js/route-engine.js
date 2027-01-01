@@ -177,11 +177,26 @@
                 return best;
             };
             const result = [];
+            const added = new Set();
+            const addPortal = (a, b, gate, edge) => {
+                if (!a || !b || a.cell.id === b.cell.id) return;
+                const key = a.cell.id + ">" + b.cell.id;
+                if (added.has(key)) return;
+                added.add(key);
+                result.push({ a, b, gate, edge });
+            };
+
             for (const [from, list] of this.edges) for (const edge of list) {
                 if (edge.type !== "teleport") continue;
                 const gate = this.nodes.get(from), exit = this.nodes.get(edge.to);
                 const a = gate && beside(gate), b = exit && beside(exit);
-                if (a && b) result.push({ a, b, gate, edge });
+                if (!a || !b) continue;
+
+                // NavMesh verilerinde teleport bağlantısı bazen yalnızca tek yönde
+                // kaydediliyor. Oyundaki kapı iki yönlü kullanılabildiğinden rota
+                // grafiğine iki yönü de ekle; aynı bağlantı varsa tekrar ekleme.
+                addPortal(a, b, gate, edge);
+                addPortal(b, a, exit, { ...edge, to: from, reverse: true });
             }
             return result;
         }
