@@ -280,10 +280,17 @@
                         addLink(to, from, target.name, source.name, true);
                 }
             };
-            for (const npc of (global.NPCs || [])) add(npc, false);
-            for (const tp of (global.TPs || [])) {
-                const isDimensionalGate = String(tp.name || "").trim().toLowerCase().startsWith("dimensional gate");
-                add(tp, isDimensionalGate);
+            // Öncelik Media.pk2'den üretilen güncel teleportdata + teleportlink
+            // kayıtlarında. Eski xSROMap listesi yalnızca veri yüklenemezse yedektir.
+            const mediaPoints = global.MediaNavData && global.MediaNavData.teleportNPCs;
+            if (Array.isArray(mediaPoints) && mediaPoints.length) {
+                for (const point of mediaPoints) add(point, false);
+            } else {
+                for (const npc of (global.NPCs || [])) add(npc, false);
+                for (const tp of (global.TPs || [])) {
+                    const isDimensionalGate = String(tp.name || "").trim().toLowerCase().startsWith("dimensional gate");
+                    add(tp, isDimensionalGate);
+                }
             }
             return links;
         }
