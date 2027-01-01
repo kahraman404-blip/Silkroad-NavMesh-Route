@@ -255,6 +255,8 @@
                 const height = Number(point.y);
                 const region = Number(point.region) & 65535;
                 if (![x, mapY, height, region].every(Number.isFinite)) continue;
+                // Media.pk2'de koordinatı 0,0,0 olan kapılar placeholder kayıttır; haritada (0,0)'a çizme.
+                if (x === 0 && mapY === 0 && height === 0) continue;
                 const key = Number(point.group) + ":" + Number(point.id);
                 const building = buildingById.get(Number(point.objectId));
                 const name = point.name || (building && (building.objectName || building.name)) || point.code || ("Teleport " + point.id);
