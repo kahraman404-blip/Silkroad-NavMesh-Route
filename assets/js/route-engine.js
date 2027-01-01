@@ -239,6 +239,10 @@
                 !Array.isArray(data.teleportbuildings))
                 throw new Error("Media.pk2 JSON veri kümesi eksik veya geçersiz.");
             this.mediaData = data;
+            // npcpos ID'leri TextData_Object ID'si değildir; yalnızca konum
+            // kaydı olarak indekslenir. İsim eşleştirmesi yapılmaz.
+            this.npcPositions = new Map(data.npcpositions.map(item => [Number(item.id), item]));
+            this.teleportBuildings = new Map(data.teleportbuildings.map(item => [Number(item.id), item]));
             this.stats.npcPositions = data.npcpositions.length;
             this.stats.teleports = data.teleports.length;
             this.stats.teleportLinks = data.teleportlinks.length;
@@ -249,6 +253,11 @@
                 teleportBuildings: data.teleportbuildings.length
             };
         }
+        // npcpos.txt kimliğinden ham NPC konum kaydını döndürür.
+        // Kaynak tabloda isim bulunmadığı için burada isim tahmin edilmez.
+        getNpcPosition(positionId) {
+            return this.npcPositions ? (this.npcPositions.get(Number(positionId)) || null) : null;
+        }
         // Öncelikle Media.pk2 teleportdata + teleportlink verisini kullan.
         // Eski xSROMap NPC/TP listeleri yalnız Media JSON yüklenememişse yedektir.
         externalTeleportLinks() {
@@ -257,9 +266,15 @@
                 const points = new Map();
                 for (const point of this.mediaData.teleports) {
                     const key = Number(point.group) + ":" + Number(point.id);
+                    const building = this.teleportBuildings.get(Number(point.objectId));
+                    const resolved = {
+                        ...point,
+                        resolvedName: point.name || (building && (building.objectName || building.name)) ||
+                            point.code || point.objectCode || null
+                    };
                     if (Number.isFinite(Number(point.region)) &&
                         Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.z)))
-                        points.set(key, point);
+                        points.set(key, resolved);
                 }
                 const snap = point => {
                     const key = [point.x, point.y, point.z || 0, Number(point.region) & 65535].join("|");
@@ -293,8 +308,8 @@
                         id: to.cell.id,
                         edge: {
                             type: "teleport",
-                            npc: source.name || source.code || source.objectCode || null,
-                            dest: target.name || target.code || target.objectCode || null,
+                            npc: source.resolvedName,
+                            dest: target.resolvedName,
                             sourceTeleportId: source.id,
                             targetTeleportId: target.id,
                             group: link.group
