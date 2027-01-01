@@ -222,7 +222,8 @@
             "Media.pk2 yüklendi: " +
             stats.npcPositions.toLocaleString("tr-TR") + " NPC konumu · " +
             stats.teleports.toLocaleString("tr-TR") + " teleport · " +
-            stats.teleportLinks.toLocaleString("tr-TR") + " teleport bağlantısı."
+            stats.teleportLinks.toLocaleString("tr-TR") + " teleport bağlantısı · " +
+            stats.teleportBuildings.toLocaleString("tr-TR") + " teleport bina kaydı."
         );
         return stats;
     }
