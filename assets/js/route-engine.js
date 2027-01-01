@@ -97,7 +97,7 @@
                 for (const e of this.edges.get(queue[i]) || []) if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
             return seen.size < 30;
         }
-        nearest(coord) {
+        nearest(coord, options = {}) {
             const target = this.world(coord), region = Number(coord.region) & 65535, isDungeon = region > 32767;
             let candidateRegions = null;
             if (isDungeon) candidateRegions = new Set([region]);
@@ -108,15 +108,17 @@
                     if (x >= 0 && x <= 255 && y >= 0 && y <= 127) candidateRegions.add((y << 8) | x);
                 }
             }
+            const allowIslands = options.allowIslands === true;
+            const maxDistance = Number.isFinite(options.maxDistance) ? options.maxDistance : 30;
             let best = null, bestDistance = Infinity;
             for (const node of this.nodes.values()) {
                 if (!candidateRegions.has(node.Region) || (node.Region > 32767) !== isDungeon) continue;
                 const snapPoint = this.closestPointOnNode(target, node), d = distance(target, { ...snapPoint, Height: node.Height });
-                if (d < bestDistance && !this.isIsland(node)) { bestDistance = d; best = { ...node, _snapPoint: snapPoint }; }
+                if (d < bestDistance && (allowIslands || !this.isIsland(node))) { bestDistance = d; best = { ...node, _snapPoint: snapPoint }; }
             }
-            if (!best || bestDistance > 30) {
-                const message = isDungeon ? "Dungeon bölgesinde seçilen noktanın 30 birim yakınında yürünebilir hücre yok." :
-                    "Seçilen noktanın 30 birim yakınında yürünebilir NavMesh hücresi yok. Noktayı yolun/yürünebilir alanın üzerine seç.";
+            if (!best || bestDistance > maxDistance) {
+                const message = isDungeon ? "Dungeon bölgesinde seçilen noktanın " + maxDistance + " birim yakınında yürünebilir hücre yok." :
+                    "Seçilen noktanın " + maxDistance + " birim yakınında yürünebilir NavMesh hücresi yok. Noktayı yolun/yürünebilir alanın üzerine seç.";
                 throw new Error(message + (best ? " En yakın hücre uzaklığı: " + bestDistance.toFixed(1) : ""));
             }
             return best;
@@ -264,6 +266,11 @@
             if (this.mediaData) {
                 const links = new Map(), snapped = new Map();
                 const points = new Map();
+                const stats = this.mediaTeleportStats = {
+                    sourceLinks: this.mediaData.teleportlinks.length,
+                    validPoints: 0, invalidPlaceholderPoints: 0,
+                    snapFailed: 0, sameCell: 0, connected: 0
+                };
                 for (const point of this.mediaData.teleports) {
                     const key = Number(point.group) + ":" + Number(point.id);
                     const building = this.teleportBuildings.get(Number(point.objectId));
@@ -272,18 +279,30 @@
                         resolvedName: point.name || (building && (building.objectName || building.name)) ||
                             point.code || point.objectCode || null
                     };
-                    if (Number.isFinite(Number(point.region)) &&
-                        Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.z)))
-                        points.set(key, resolved);
+                    const region = Number(point.region) & 65535;
+                    const x = Number(point.x), y = Number(point.y || 0), z = Number(point.z);
+                    if (!Number.isFinite(Number(point.region)) ||
+                        !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+                    // Dungeon/instance verilerindeki (0,0,0) koordinatlar gerçek kapı değil,
+                    // Media.pk2 içindeki boş yer tutuculardır; bunları NavMesh'e yapıştırma.
+                    if (region > 32767 && Math.abs(x) < 0.001 &&
+                        Math.abs(y) < 0.001 && Math.abs(z) < 0.001) {
+                        stats.invalidPlaceholderPoints++;
+                        continue;
+                    }
+                    points.set(key, resolved);
+                    stats.validPoints++;
                 }
                 const snap = point => {
                     const key = [point.x, point.y, point.z || 0, Number(point.region) & 65535].join("|");
                     if (snapped.has(key)) return snapped.get(key);
                     try {
+                        // Teleport kapıları küçük/ayrık NavMesh adalarında bulunabilir.
+                        // Genel nokta seçimindeki isIsland filtresi bu gerçek kapıları eliyordu.
                         const cell = this.nearest({
-                            x: Number(point.x), y: Number(point.y),
+                            x: Number(point.x), y: Number(point.y || 0),
                             z: Number(point.z || 0), region: Number(point.region) & 65535
-                        });
+                        }, { allowIslands: true, maxDistance: 60 });
                         const result = {
                             cell, X: cell._snapPoint.X, Y: cell._snapPoint.Y,
                             Height: cell.Height, Region: cell.Region
@@ -291,6 +310,7 @@
                         snapped.set(key, result);
                         return result;
                     } catch (_) {
+                        stats.snapFailed++;
                         snapped.set(key, null);
                         return null;
                     }
@@ -300,7 +320,8 @@
                     const target = points.get(Number(link.group) + ":" + Number(link.targetId));
                     if (!source || !target) continue;
                     const from = snap(source), to = snap(target);
-                    if (!from || !to || from.cell.id === to.cell.id) continue;
+                    if (!from || !to) continue;
+                    if (from.cell.id === to.cell.id) { stats.sameCell++; continue; }
                     if (!links.has(from.cell.id)) links.set(from.cell.id, []);
                     const list = links.get(from.cell.id);
                     if (list.some(item => item.id === to.cell.id)) continue;
@@ -315,6 +336,7 @@
                             group: link.group
                         }
                     });
+                    stats.connected++;
                 }
                 return links;
             }
@@ -451,7 +473,10 @@
             if (!found)
                 throw new Error("NavMesh bağlantılarında başlangıçtan hedefe yürüyüş/teleport zinciri bulunamadı. Başlangıç hücresi: " +
                     from.cell.id + " (Bölge " + from.cell.Region + "), hedef hücresi: " +
-                    to.cell.id + " (Bölge " + to.cell.Region + "). İncelenen bağlantı: " + examined + ".");
+                    to.cell.id + " (Bölge " + to.cell.Region + "). İncelenen bağlantı: " + examined +
+                    (this.mediaTeleportStats ? ". Media.pk2: " + this.mediaTeleportStats.connected + " teleport bağlantısı kuruldu, " +
+                        this.mediaTeleportStats.snapFailed + " uç nokta NavMesh'e oturmadı, " +
+                        this.mediaTeleportStats.invalidPlaceholderPoints + " boş (0,0,0) kayıt atlandı." : "") + ".");
             const chain = [];
             for (let id = to.cell.id; id !== from.cell.id;) {
                 const step = previous.get(id);
