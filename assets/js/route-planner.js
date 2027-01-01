@@ -203,21 +203,24 @@
         calculate();
     }
 
-    async function loadMediaData() {
-        const base = "https://raw.githubusercontent.com/kahraman404-blip/navmesh-retici/main/MediaData/Json/";
-        const names = ["npcpositions", "teleports", "teleportlinks", "teleportbuildings"];
-        const values = await Promise.all(names.map(async name => {
-            const response = await fetch(base + name + ".json", { cache: "no-cache" });
-            if (!response.ok) throw new Error(name + ".json indirilemedi (HTTP " + response.status + ").");
-            return response.json();
+    async function loadMediaData(fileList) {
+        const files = Array.from(fileList || []);
+        const required = ["npcpositions.json", "teleports.json", "teleportlinks.json", "teleportbuildings.json"];
+        const byName = new Map(files.map(file => [file.name.toLowerCase(), file]));
+        const missing = required.filter(name => !byName.has(name));
+        if (missing.length) throw new Error("Eksik JSON dosyaları: " + missing.join(", "));
+        const values = await Promise.all(required.map(async name => {
+            const value = JSON.parse(await byName.get(name).text());
+            if (!Array.isArray(value)) throw new Error(name + " bir JSON dizisi olmalı.");
+            return value;
         }));
-        const data = {
+        const stats = graph.setMediaData({
             npcpositions: values[0],
             teleports: values[1],
             teleportlinks: values[2],
             teleportbuildings: values[3]
-        };
-        const stats = graph.setMediaData(data);
+        });
+        mediaDataReady = true;
         status(
             "Media.pk2 yüklendi: " +
             stats.npcPositions.toLocaleString("tr-TR") + " NPC konumu · " +
@@ -231,11 +234,15 @@
     let mediaDataReady = false;
 
     function init() {
-        const mediaLoad = loadMediaData().then(() => {
-            mediaDataReady = true;
-        }).catch(error => {
-            status("Media.pk2 JSON yüklenemedi: " + error.message);
-            console.error(error);
+        $("media-json-folder").addEventListener("change", async event => {
+            try {
+                mediaDataReady = false;
+                status("Media.pk2 JSON dosyaları okunuyor...");
+                await loadMediaData(event.target.files);
+            } catch (error) {
+                status("Media.pk2 yükleme hatası: " + error.message);
+                console.error(error);
+            }
         });
 
         $("navmesh-folder").addEventListener("change", async event => {
