@@ -21,6 +21,9 @@
         get size() { return this.items.length; }
     }
     const distance = (a, b) => Math.hypot(a.X - b.X, a.Y - b.Y, (a.Height - b.Height) * 0.35);
+    // Harita tıklaması dünya haritasında Z=0 üretir; bu gerçek zemin yüksekliği değildir.
+    // Nokta-hücre eşleştirmesinde yatay uzaklığı kullan, kat/bölge ayrımını Region ile koru.
+    const horizontalDistance = (a, b) => Math.hypot(a.X - b.X, a.Y - b.Y);
     class SilkroadNavMesh {
         constructor() {
             this.nodes = new Map(); this.edges = new Map(); this.loaded = false; this.index = null;
@@ -113,7 +116,7 @@
             let best = null, bestDistance = Infinity;
             for (const node of this.nodes.values()) {
                 if (!candidateRegions.has(node.Region) || (node.Region > 32767) !== isDungeon) continue;
-                const snapPoint = this.closestPointOnNode(target, node), d = distance(target, { ...snapPoint, Height: node.Height });
+                const snapPoint = this.closestPointOnNode(target, node), d = horizontalDistance(target, snapPoint);
                 if (d < bestDistance && (allowIslands || !this.isIsland(node))) { bestDistance = d; best = { ...node, _snapPoint: snapPoint }; }
             }
             if (!best || bestDistance > maxDistance) {
@@ -497,8 +500,8 @@
             return {
                 points, examined, cost: costs.get(to.cell.id),
                 startNode: from.cell.id, goalNode: to.cell.id,
-                snapStart: distance(this.world(startCoord), from),
-                snapEnd: distance(this.world(endCoord), to)
+                snapStart: horizontalDistance(this.world(startCoord), from),
+                snapEnd: horizontalDistance(this.world(endCoord), to)
             };
         }
         // Izgara üzerinde A*: her adım yürünebilir hücrenin içinde kalmalı ve duvar çizgisini kesmemeli.
