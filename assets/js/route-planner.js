@@ -203,7 +203,40 @@
         calculate();
     }
 
+    async function loadMediaData() {
+        const base = "https://raw.githubusercontent.com/kahraman404-blip/navmesh-retici/main/MediaData/Json/";
+        const names = ["npcpositions", "teleports", "teleportlinks", "teleportbuildings"];
+        const values = await Promise.all(names.map(async name => {
+            const response = await fetch(base + name + ".json", { cache: "no-cache" });
+            if (!response.ok) throw new Error(name + ".json indirilemedi (HTTP " + response.status + ").");
+            return response.json();
+        }));
+        const data = {
+            npcpositions: values[0],
+            teleports: values[1],
+            teleportlinks: values[2],
+            teleportbuildings: values[3]
+        };
+        const stats = graph.setMediaData(data);
+        status(
+            "Media.pk2 yüklendi: " +
+            stats.npcPositions.toLocaleString("tr-TR") + " NPC konumu · " +
+            stats.teleports.toLocaleString("tr-TR") + " teleport · " +
+            stats.teleportLinks.toLocaleString("tr-TR") + " teleport bağlantısı."
+        );
+        return stats;
+    }
+
+    let mediaDataReady = false;
+
     function init() {
+        const mediaLoad = loadMediaData().then(() => {
+            mediaDataReady = true;
+        }).catch(error => {
+            status("Media.pk2 JSON yüklenemedi: " + error.message);
+            console.error(error);
+        });
+
         $("navmesh-folder").addEventListener("change", async event => {
             try {
                 status("NavMesh dosyaları bir kez yükleniyor...");
@@ -234,6 +267,10 @@
                 status("NavMesh verisi henüz yüklenmedi.");
                 return;
             }
+            if (!mediaDataReady) {
+                status("Media.pk2 verileri henüz hazır değil; bağlantıyı kontrol edip tekrar dene.");
+                return;
+            }
             start = null;
             end = null;
             picking = true;
@@ -261,8 +298,9 @@
             status("Rota temizlendi.");
         });
 
-        // Restore the saved dataset automatically; no folder selection on later visits.
+        // Restore the saved NavMesh automatically; Media.pk2 is fetched independently.
         (async () => {
+            await mediaLoad;
             try {
                 const files = await readCache();
                 if (!files.some(file => file.name.toLowerCase() === "index.json")) return;
