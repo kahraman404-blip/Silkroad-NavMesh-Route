@@ -303,7 +303,23 @@
                 if (!incoming.has(edge.to)) incoming.set(edge.to, []);
                 incoming.get(edge.to).push(id);
             }
-            // Harita verisindeki gerçek teleport çiftlerini NavMesh yürüyüş hücrelerine bağla.
+            // NavMesh dosyasındaki teleport kapılarını, kapıya komşu yürünebilir
+            // hücreler üzerinden birbirine bağla. Bu bağlantılar özellikle Qin-Shi
+            // gibi aynı bölge içindeki kat/alan geçişlerinde gereklidir.
+            const navPortals = new Map();
+            for (const portal of this.portals()) {
+                const id = portal.a.cell.id;
+                if (!navPortals.has(id)) navPortals.set(id, []);
+                navPortals.get(id).push({
+                    id: portal.b.cell.id,
+                    edge: {
+                        type: "teleport",
+                        npc: portal.edge.npc || portal.gate.name || null,
+                        dest: portal.edge.dest ?? null
+                    }
+                });
+            }
+            // xSROMap NPC/TP kayıtlarından gelen gerçek oyun teleportları da eklenir.
             const teleportLinks = this.externalTeleportLinks();
             const neighbors = id => {
                 const result = [];
@@ -311,6 +327,7 @@
                     if (edge.type === "walk") result.push({ id: edge.to, edge });
                 for (const from of incoming.get(id) || [])
                     result.push({ id: from, edge: { type: "walk" }, reverse: true });
+                result.push(...(navPortals.get(id) || []));
                 result.push(...(teleportLinks.get(id) || []));
                 return result;
             };
