@@ -40,7 +40,7 @@
                 const data = JSON.parse(await file.text());
                 for (const [id, n] of Object.entries(data.Nodes || {})) {
                     const node = {
-                        id, Region: Number(n.Region ?? region), X: Number(n.X), Y: Number(n.Y),
+                        id, Region: Number(n.Region ?? region) & 65535, X: Number(n.X), Y: Number(n.Y),
                         Height: Number(n.Height || 0), Kind: n.Kind || "terrain", Shape: n.Shape || "point",
                         Vertices: Array.isArray(n.Vertices) ? n.Vertices : [], Blockers: Array.isArray(n.Blockers) ? n.Blockers : []
                     };
@@ -240,10 +240,16 @@
             const isCity = name => cityNames.has(String(name || "").trim().toLowerCase());
             const snap = point => {
                 if (!point || !Number.isFinite(Number(point.region))) return null;
-                const key = [point.x, point.y, point.z || 0, point.region].join("|");
+                const region = Number(point.region) & 65535;
+                // xSROMap bazı Qin-Shi kat geçişlerini (0,0,0) placeholder olarak
+                // yayımlıyor. Bu koordinatları en yakın hücreye oturtmak yanlış
+                // kapılara ışınlanma bağlantısı kurabilir; bunları atla.
+                if (region > 32767 && Math.abs(Number(point.x) || 0) < 0.001 &&
+                    Math.abs(Number(point.y) || 0) < 0.001 && Math.abs(Number(point.z) || 0) < 0.001) return null;
+                const key = [point.x, point.y, point.z || 0, region].join("|");
                 if (snapped.has(key)) return snapped.get(key);
                 try {
-                    const cell = this.nearest({ x: Number(point.x), y: Number(point.y), z: Number(point.z || 0), region: Number(point.region) });
+                    const cell = this.nearest({ x: Number(point.x), y: Number(point.y), z: Number(point.z || 0), region });
                     const result = { cell, X: cell._snapPoint.X, Y: cell._snapPoint.Y, Height: cell.Height, Region: cell.Region };
                     snapped.set(key, result);
                     return result;
