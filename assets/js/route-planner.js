@@ -220,6 +220,57 @@
             teleportlinks: values[2],
             teleportbuildings: values[3]
         });
+
+        // Haritadaki eski sabit NPC/teleport listesi yerine seçilen Media.pk2 verilerini çiz.
+        if (!window.__mediaMapDataRendered) {
+            const buildingById = new Map(values[3].map(item => [Number(item.id), item]));
+            const teleportByKey = new Map(values[1].map(item => [
+                Number(item.group) + ":" + Number(item.id), item
+            ]));
+            const linksBySource = new Map();
+            for (const link of values[2]) {
+                const key = Number(link.group) + ":" + Number(link.sourceId);
+                if (!linksBySource.has(key)) linksBySource.set(key, []);
+                linksBySource.get(key).push(link);
+            }
+
+            // NPC konum tablosunda isim bulunmadığından kimlik numarası gösterilir.
+            for (const npc of values[0]) {
+                const x = Number(npc.x);
+                const mapY = Number(npc.z);
+                const height = Number(npc.y);
+                const region = Number(npc.region) & 65535;
+                if (![x, mapY, height, region].every(Number.isFinite)) continue;
+                const id = Number(npc.id);
+                xSROMap.AddNPC(
+                    "media-npc-" + id,
+                    "<b>NPC konumu #" + id + "</b>",
+                    x, mapY, height, region
+                );
+            }
+
+            for (const point of values[1]) {
+                const x = Number(point.x);
+                const mapY = Number(point.z);
+                const height = Number(point.y);
+                const region = Number(point.region) & 65535;
+                if (![x, mapY, height, region].every(Number.isFinite)) continue;
+                const key = Number(point.group) + ":" + Number(point.id);
+                const building = buildingById.get(Number(point.objectId));
+                const name = point.name || (building && (building.objectName || building.name)) || point.code || ("Teleport " + point.id);
+                let html = "<b>" + String(name) + "</b>";
+                const links = linksBySource.get(key) || [];
+                for (const link of links) {
+                    const target = teleportByKey.get(Number(link.group) + ":" + Number(link.targetId));
+                    if (!target) continue;
+                    const targetBuilding = buildingById.get(Number(target.objectId));
+                    const targetName = target.name || (targetBuilding && (targetBuilding.objectName || targetBuilding.name)) || target.code || ("Teleport " + target.id);
+                    html += "<br>→ " + String(targetName);
+                }
+                xSROMap.AddTeleport(html, 0, x, mapY, height, region);
+            }
+            window.__mediaMapDataRendered = true;
+        }
         mediaDataReady = true;
         status(
             "Media.pk2 yüklendi: " +
