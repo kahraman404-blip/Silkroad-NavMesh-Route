@@ -23,7 +23,8 @@
             teleportByKey.set(key, {
                 name: item.name || (building && (building.objectName || building.name)) || item.code || "Teleport",
                 region: Number(item.region) & 65535,
-                x: Number(item.x), y: Number(item.y), z: Number(item.z || 0),
+                // Media.pk2 sırası X, Z(yükseklik), Y; harita motoru X, Y, Z bekler.
+                x: Number(item.x), y: Number(item.z), z: Number(item.y || 0),
                 teleport: []
             });
         }
