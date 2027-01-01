@@ -228,8 +228,29 @@
             for (let attempt = 0; attempt < 6; attempt++) {
                 const legs = this.plan(from, to, portals, banned);
                 if (!legs) {
-                    throw new Error("Bağlantılı rota bulunamadı. Kullanılabilir teleport bağlantısı: " + portals.length +
-                        ". Başlangıç alanı: " + this.areas()(from.cell.id) + ", hedef alanı: " + this.areas()(to.cell.id) + ".");
+                    const area = this.areas();
+                    const startArea = area(from.cell.id), goalArea = area(to.cell.id);
+                    const portalStarts = portals.filter(p => area(p.a.cell.id) === startArea).length;
+                    const portalEnds = portals.filter(p => area(p.b.cell.id) === goalArea).length;
+                    const links = new Map();
+                    for (const p of portals) {
+                        const a = area(p.a.cell.id), b = area(p.b.cell.id);
+                        if (!links.has(a)) links.set(a, new Set());
+                        links.get(a).add(b);
+                    }
+                    const reached = new Set([startArea]), pending = [startArea];
+                    while (pending.length) {
+                        const current = pending.shift();
+                        for (const next of links.get(current) || [])
+                            if (!reached.has(next)) { reached.add(next); pending.push(next); }
+                    }
+                    throw new Error("Bağlantılı rota bulunamadı. Teleport: " + portals.length +
+                        " | Başlangıç alanı: " + startArea +
+                        " | Hedef alanı: " + goalArea +
+                        " | Başlangıçtan çıkan kapı: " + portalStarts +
+                        " | Hedefe inen kapı: " + portalEnds +
+                        " | Teleport ile erişilen alan: " + reached.size +
+                        " | Hedef erişilebilir: " + (reached.has(goalArea) ? "evet" : "hayır") + ".");
                 }
                 const points = []; let examined = 0, cost = 0, last = null, failed = null;
                 for (const leg of legs) {
